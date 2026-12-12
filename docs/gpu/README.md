@@ -7,6 +7,8 @@ drivers). For build instructions, architecture overview, and test commands, see
 
 ## Documents
 
+- [Mali-G720 / MediaTek validation](mali-g720.md) — what the v0.6 GPU patches now cover, what remains unverified on the Xiaomi 15T's Mali-G720 MC7, and the device-side acceptance checklist.
+
 - [Andarium / Metal 4 compatibility](andarium-metal4.md) — verified gaps in the pinned guest
   Metal driver and Metal-to-Vulkan translator, implementation order, capability rules and
   end-to-end acceptance criteria. This is a status/engineering plan, not a support claim.
