@@ -40,3 +40,35 @@ Sources:
 ## Definition of done
 
 Metal 4 is considered supported only when the guest reports the family based on a working implementation, the required Metal 4 smoke tests pass on the target Vulkan driver, and Andarium can boot its Android guest and render without relying on an accidental CPU fallback. Until then, keep the Metal 4 family unsupported and describe Andarium compatibility as work in progress.
+
+## Audit findings for the first working slice
+
+The Andarium/Kernarium source snapshot also documents the rendering path as guest Mesa → Virgl/Venus → Mesa Zink → KosmicKrisp → Metal. KosmicKrisp is the Vulkan-to-Metal backend; in this project, its Metal calls land on the guest `RgfxMetalDevice`, whose current implementation must translate them to the Android Vulkan device (MediaTek Mali-G720 MC7).
+
+The source audit found concrete Metal 4 use beyond the family check:
+
+- Andarium's host gate is `drawsGuestGraphics()` in `Andarium/Andarium/Live/AppEntry.swift`; on a physical device it returns the result of `supportsFamily(.metal4)`.
+- Kernarium's GPU tests create `MTL4CommandAllocator` and `MTL4CommandBuffer`, call `beginCommandBufferWithAllocator:`, obtain compute encoders, encode buffer copies, and end the command buffer.
+- Maintained KosmicKrisp patches create `MTL4CommandQueue` with a descriptor and feedback queue. They also depend on queue submission/completion behavior, command-allocator storage lifetime and reset, and Metal shared-event signaling.
+- Other maintained KosmicKrisp patches exercise `MTL4ArgumentTable` and the Metal 4 compiler/pipeline path. These are not optional if the corresponding Zink/KosmicKrisp paths are reached.
+
+Useful upstream evidence (the Andarium/Kernarium snapshot audited here):
+- [Andarium's Metal 4 launch gate](https://github.com/imxieyi/Kernarium/blob/66be6aed2249be376ee43760ae4b54e72cc95b9e/Andarium/Andarium/Live/AppEntry.swift)
+- [KosmicKrisp command-storage tests](https://github.com/imxieyi/Kernarium/blob/66be6aed2249be376ee43760ae4b54e72cc95b9e/tests/unit/gpu/kosmickrisp_command_storage_tests.mm)
+- [KosmicKrisp command-queue and completion patch](https://github.com/imxieyi/Kernarium/blob/66be6aed2249be376ee43760ae4b54e72cc95b9e/dependencies/patches/mesa/kosmickrisp-retire-and-recycle-one-time-command-storage-on-completio.patch)
+- [KosmicKrisp Metal argument-table use](https://github.com/imxieyi/Kernarium/blob/66be6aed2249be376ee43760ae4b54e72cc95b9e/dependencies/patches/mesa/kosmickrisp-initialize-Metal-descriptors-only-once.patch)
+- [Kernarium graphics architecture](https://github.com/imxieyi/Kernarium/blob/66be6aed2249be376ee43760ae4b54e72cc95b9e/docs/graphics.md)
+
+This is a verified starting surface, not a claim that every call made by every Andarium workload has been enumerated: KosmicKrisp and Mesa are dependency sources, and their complete runtime call graph still needs tracing against the exact dependency revisions Andarium ships.
+
+### First implementation milestone
+
+Do not start by flipping the Metal 4 family bit. The first vertical slice should be:
+
+1. Add guest-side Metal 4 queue, command-buffer and allocator wrappers with real ownership and error behavior.
+2. Reuse the existing command-stream machinery only for operations whose ordering and lifetime semantics match; otherwise add versioned wire messages and host handlers.
+3. Implement command submission and completion on the Android Vulkan host, including allocator reset/reuse only after GPU completion.
+4. Add a small guest test that creates a queue, allocator and command buffer, records a compute copy, submits it, waits for completion and verifies the copied bytes.
+5. Add the Metal 4 compiler and argument-table path required by KosmicKrisp, then run the real Zink/KosmicKrisp initialization sequence.
+
+The target acceptance device is the MediaTek Mali-G720 MC7 in the Xiaomi Mi 15T. Adreno results do not count as target validation. The current repo has not yet implemented this slice, built it, or run it on that device.
