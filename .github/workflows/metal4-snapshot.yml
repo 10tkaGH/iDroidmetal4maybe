@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Temporary GPU source snapshot
+
+on:
+  push:
+    branches: ["metal4/snapshot"]
+    paths:
+      - ".github/workflows/metal4-snapshot.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metal4-source-snapshot
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore the exact pinned upstream trees with this repository's patch series
+        run: scripts/gpu-sources.sh reims-vgpu metal2vulkan
+      - name: Package the source trees
+        run: tar -czf gpu-sources.tar.gz -C work/src reims-vgpu metal2vulkan
+      - uses: actions/upload-artifact@v5
+        with:
+          name: gpu-source-snapshot
+          path: gpu-sources.tar.gz
+          if-no-files-found: error
+          retention-days: 1
