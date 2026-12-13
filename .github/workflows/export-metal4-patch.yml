@@ -123,29 +123,29 @@ jobs:
 
           old_methods = """- (id<MTL4CommandAllocator>)newCommandAllocator
           {
-              RGFX_UNSUPPORTED(kMetal4);
-              return nil;
+          \tRGFX_UNSUPPORTED(kMetal4);
+          \treturn nil;
           }
 
           - (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
                                           (MTL4CommandAllocatorDescriptor *)descriptor
                                                                   error:(NSError **)error
           {
-              RGFX_UNSUPPORTED_ERROR(error, kMetal4);
-              return nil;
+          \tRGFX_UNSUPPORTED_ERROR(error, kMetal4);
+          \treturn nil;
           }"""
           new_methods = """- (id<MTL4CommandAllocator>)newCommandAllocator
           {
-              return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
+          \treturn [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
           }
 
           - (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
                                           (MTL4CommandAllocatorDescriptor *)descriptor
                                                                   error:(NSError **)error
           {
-              if (error)
-                  *error = nil;
-              return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:descriptor.label];
+          \tif (error)
+          \t\t*error = nil;
+          \treturn [[Rgfx4CommandAllocator alloc] initWithDevice:self label:descriptor.label];
           }"""
           replace_once("guest/bundle/src/RgfxMetalDevice+Unsupported.mm", old_methods, new_methods)
 
