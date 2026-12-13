@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:09:37 +0000
+Subject: [PATCH] Keep ended Metal 4 command buffers outstanding
+
+Count an allocator epoch as outstanding as soon as endCommandBuffer seals it, rather than waiting for queue submission. This prevents reset from racing the interval between end and commit. Retire an ended command buffer that is abandoned before submission so it cannot permanently pin the allocator.
+
+Upstream-Status: Pending
+Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+---
+ guest/bundle/src/RgfxMetal4Objects.h  |  2 +-
+ guest/bundle/src/RgfxMetal4Objects.mm | 19 ++++++++++++++++---
+ 2 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/guest/bundle/src/RgfxMetal4Objects.h b/guest/bundle/src/RgfxMetal4Objects.h
+index 706ecb6a5d22dd20e0799054b7f24891b0be9307..5f1ba74efe45efdb594455b3e97b27eb98de89cc 100644
+--- a/guest/bundle/src/RgfxMetal4Objects.h
++++ b/guest/bundle/src/RgfxMetal4Objects.h
+@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
+ - (instancetype)initWithDevice:(id<MTLDevice>)device label:(nullable NSString *)label;
+ - (BOOL)rgfxAcquireForCommandBuffer:(id)commandBuffer;
+ - (void)rgfxReleaseFromCommandBuffer:(id)commandBuffer;
+-- (void)rgfxMarkSubmitted;
++- (void)rgfxMarkEnded;
+ - (void)rgfxMarkCompleted;
+ @end
+ 
+diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
+index 97f223ca1e094aa0de3658edb38f92d7310421b1..a9609e4846249a834f98ab8a92b8f84a2f208967 100644
+--- a/guest/bundle/src/RgfxMetal4Objects.mm
++++ b/guest/bundle/src/RgfxMetal4Objects.mm
+@@ -66,8 +66,10 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+     [_lock unlock];
+ }
+ 
+-- (void)rgfxMarkSubmitted
++- (void)rgfxMarkEnded
+ {
++    // An ended command buffer still owns allocator-backed recording storage, even before
++    // a queue submits it. Count it now so reset cannot race the gap between end and commit.
+     [_lock lock];
+     _inFlight++;
+     [_lock unlock];
+@@ -244,6 +246,16 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ - (NSString *)label { return _bufferLabel; }
+ - (void)setLabel:(NSString *)label { _bufferLabel = [label copy]; }
+ 
++- (void)dealloc
++{
++    [_lock lock];
++    BOOL abandoned = _ended && !_committed && _allocator != nil;
++    RgfxMetal4CommandAllocator *allocator = _allocator;
++    [_lock unlock];
++    if (abandoned)
++        [allocator rgfxMarkCompleted];
++}
++
+ - (id<MTLCommandBuffer>)rgfxLegacyCommandBuffer { return _legacyBuffer; }
+ 
+ - (void)beginCommandBufferWithAllocator:(id<MTL4CommandAllocator>)allocator
+@@ -302,8 +314,10 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+                                  @"End the command encoder before ending its command buffer");
+     [_lock lock];
+     _ended = YES;
++    RgfxMetal4CommandAllocator *allocator = _allocator;
+     [_lock unlock];
+-    [_allocator rgfxReleaseFromCommandBuffer:self];
++    [allocator rgfxMarkEnded];
++    [allocator rgfxReleaseFromCommandBuffer:self];
+ }
+ 
+ - (id<MTL4ComputeCommandEncoder>)computeCommandEncoder
+@@ -349,7 +363,6 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+     RgfxMetal4CommandAllocator *allocator = _allocator;
+     [_lock unlock];
+ 
+-    [allocator rgfxMarkSubmitted];
+     __weak RgfxMetal4CommandBuffer *weakSelf = self;
+     [legacy addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+         (void)completed;
