@@ -72,3 +72,16 @@ Do not start by flipping the Metal 4 family bit. The first vertical slice should
 5. Add the Metal 4 compiler and argument-table path required by KosmicKrisp, then run the real Zink/KosmicKrisp initialization sequence.
 
 The target acceptance device is the MediaTek Mali-G720 MC7 in the Xiaomi Mi 15T. Adreno results do not count as target validation. The current repo has not yet implemented this slice, built it, or run it on that device.
+
+
+## Work started on `metal4-v0.7.1`
+
+The first source change is patch `reims-vgpu/0024`: it introduces a detached
+`RgfxEncoder` that can record a command stream before a Metal 4 command queue is
+selected, then bind the stream to the queue and command-buffer IDs at submission.
+This is only the command-stream ownership primitive. It does not yet implement
+`MTL4CommandQueue`, `MTL4CommandBuffer`, `MTL4CommandAllocator`, their Objective-C
+factories, the host submission/completion protocol, or Metal 4 capability reporting.
+
+The patch is not yet compile-tested or applied against a fresh source checkout.
+Keep `.metal4` unsupported until the complete end-to-end implementation and tests pass.
