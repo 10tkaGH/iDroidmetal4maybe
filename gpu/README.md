@@ -1,5 +1,9 @@
 # Hardware rendering
 
+The app uses CPU rendering on Android 10. The GPU host needs Android 11 or later.
+On Android 11 the display link assigns each live buffer an ID until the reader removes it.
+On Android 12 and later it uses the platform buffer IDs.
+
 iOS draws with Metal. Here Metal's commands are carried out by the Android device's GPU
 through Vulkan, with [reims-vgpu](https://github.com/steelbrain/reims-vgpu) (a
 paravirtual Metal device made for macOS guests) doing both ends of it:
@@ -276,16 +280,10 @@ two-subpass own-inputs `VkRenderPass` on Qualcomm proprietary drivers for single
 passes with ≥ 1 colour attachment to avoid an Adreno FlexRender direct-mode vs. GMEM
 split bug (which also affects `VK_KHR_dynamic_rendering_local_read`).
 
-Mali compatibility is not conditional on `nullDescriptor` any more. Patch
-`0028` guards unowned texture descriptors in the translator, so a Mali driver that lacks
-`VK_EXT_robustness2::nullDescriptor` can still be admitted. The guarded path preserves the
-descriptor layout and supplies the Metal nil-texture behaviour in shader/runtime code; it is
-not a fake Vulkan feature bit.
-
 For ARM Mali drivers that report `VK_EXT_robustness2::nullDescriptor` (tested on
 Mali-G715 `v1.r54p3` / Pixel 9a and Mali-G2 Ultra NX `v1.r56p0` / MT6995),
-`gpu/patches/metal2vulkan` also makes five optional features per-device instead of part of
-the required floor (`robustImageAccess2`, `shaderClipDistance`,
+`gpu/patches/metal2vulkan` makes five optional features per-device instead of part of the
+required floor (`robustImageAccess2`, `shaderClipDistance`,
 `shaderTessellationAndGeometryPointSize`, `multiViewport`,
 `vertexPipelineStoresAndAtomics`) and allows `VK_EXT_external_memory_host` pointer imports
 to fall back to non-coherent `HOST_VISIBLE` memory types (preferring `HOST_CACHED`) on
@@ -298,18 +296,11 @@ and completion invalidate without CPU copy-in. All other platforms and drivers k
 `HOST_COHERENT`-only requirement and copy fallback.
 
 `logicOp` and `dualSrcBlend` are optional too (`gpu/patches/metal2vulkan/0034`). A driver
-without them (including Mali-G720 and Immortalis-G925) is above the floor where it meets the
-rest of it: the translator still takes `Copy` and `NoOp` without a logic operation, and
+without them (Mali-G720 and Immortalis-G925 report neither) is above the floor where it meets
+the rest of it: the translator still takes `Copy` and `NoOp` without a logic operation, and
 refuses only a pipeline that asks for another logic operation, or whose fragment function
 declares a second colour output (`[[color(0), index(1)]]`), whether or not a blend reads it.
 Only that pipeline fails, not the device.
-
-The v0.6 GPU patch series therefore removes the three feature gaps called out by the
-Mali-G720/G925 reports: `nullDescriptor` is handled by guarded descriptors, while
-`logicOp` and `dualSrcBlend` are optional. This establishes driver-family compatibility,
-not a device-specific certification: the Mali-G720 MC7 in the Xiaomi 15T still needs a
-real run on its own MediaTek Vulkan driver. See
-[the Mali-G720 validation note](../docs/gpu/mali-g720.md).
 
 See [docs/gpu/in-place-attachment-reads.md](../docs/gpu/in-place-attachment-reads.md) for
 the full root-cause breakdown, standalone Vulkan reproducer table, compatibility
