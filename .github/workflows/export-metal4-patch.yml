@@ -17,6 +17,7 @@ jobs:
           scripts/gpu-sources.sh reims-vgpu || true
           scripts/gpu-sources.sh save reims-vgpu
           echo '--- CANONICAL PATCH ---'
+          git status --short -- gpu/patches
           ls -1 gpu/patches/reims-vgpu/*.patch | tail -5
           grep '^@@' gpu/patches/reims-vgpu/0025-Test-detached-command-stream-binding.patch
           cat gpu/patches/reims-vgpu/0025-Test-detached-command-stream-binding.patch
