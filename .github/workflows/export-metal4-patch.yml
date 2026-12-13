@@ -1,0 +1,19 @@
+name: Export Metal 4 patch
+on:
+  push:
+    branches: [ci/metal4-detached-encoder-check]
+    paths:
+      - 'gpu/patches/reims-vgpu/0026-Add-Metal-4-command-allocator-storage.patch'
+      - '.github/workflows/export-metal4-patch.yml'
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Canonicalize generated patch
+        shell: bash
+        run: |
+          export IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches"
+          scripts/gpu-sources.sh reims-vgpu || true
+          scripts/gpu-sources.sh save reims-vgpu
+          cat gpu/patches/reims-vgpu/0026-Add-Metal-4-command-allocator-storage.patch
