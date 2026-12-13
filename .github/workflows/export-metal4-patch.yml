@@ -139,11 +139,14 @@ jobs:
           """ + allocator_impl + """@implementation RgfxCommandQueue {"""
           )
 
-          replace_once(
-              "guest/bundle/src/RgfxMetalDevice+Unsupported.mm",
-              '#import "RgfxBlockCall.h"\\n#import "RgfxUnsupported.h"',
-              '#import "RgfxBlockCall.h"\\n#import "RgfxCommandObjects.h"\\n#import "RgfxUnsupported.h"'
-          )
+          old_imports = """#import "RgfxBlockCall.h"
+          #import "RgfxUnsupported.h"
+          """
+          new_imports = """#import "RgfxBlockCall.h"
+          #import "RgfxCommandObjects.h"
+          #import "RgfxUnsupported.h"
+          """
+          replace_once("guest/bundle/src/RgfxMetalDevice+Unsupported.mm", old_imports, new_imports)
 
           old_methods = """- (id<MTL4CommandAllocator>)newCommandAllocator
           {
