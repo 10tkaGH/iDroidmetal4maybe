@@ -20,5 +20,6 @@ jobs:
         run: |
           ARCH="$(uname -m)"
           make -C build/gpu-patches/reims-vgpu/guest/bundle \
-            ARCH="$ARCH" BUILD="build/$ARCH" "build/$ARCH/serializer_tests"
+            ARCH="$ARCH" BUILD="build/$ARCH" "build/$ARCH/serializer_tests" "build/$ARCH/shell_tests"
           build/gpu-patches/reims-vgpu/guest/bundle/build/"$ARCH"/serializer_tests
+          build/gpu-patches/reims-vgpu/guest/bundle/build/"$ARCH"/shell_tests
