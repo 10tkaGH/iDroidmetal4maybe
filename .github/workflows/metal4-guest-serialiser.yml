@@ -1,0 +1,24 @@
+name: Metal 4 guest serialiser
+on:
+  push:
+    branches: [ci/metal4-detached-encoder-check]
+    paths:
+      - 'gpu/patches/reims-vgpu/**'
+      - '.github/workflows/metal4-guest-serialiser.yml'
+jobs:
+  serialiser:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply pinned reims-vgpu patch series
+        shell: bash
+        run: |
+          export IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches"
+          scripts/gpu-sources.sh reims-vgpu
+      - name: Build and run guest serialiser tests
+        shell: bash
+        run: |
+          ARCH="$(uname -m)"
+          make -C build/gpu-patches/reims-vgpu/guest/bundle \
+            ARCH="$ARCH" BUILD="build/$ARCH" "build/$ARCH/serializer_tests"
+          build/gpu-patches/reims-vgpu/guest/bundle/build/"$ARCH"/serializer_tests
