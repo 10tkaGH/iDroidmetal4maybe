@@ -58,7 +58,7 @@ index 0000000..0000000 100644
 +
 +bool RgfxEncoder::bindToQueue(RgfxRingWriter &ring, RgfxObjId queue_obj_id, RgfxObjId cb_obj_id)
 +{
-++	if (m_ring != nullptr || m_store == nullptr || m_inBlock ||
++	if (m_ring != nullptr || m_store == nullptr || m_inBlock ||
 +	    m_ops != m_store + kHeadroom + RGFX_COMMAND_BUFFER_OPS_OFFSET)
 +		return false;
 +	m_head.queue_obj_id = queue_obj_id;
