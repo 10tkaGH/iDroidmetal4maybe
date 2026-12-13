@@ -13,7 +13,7 @@ family or claim that Metal 4 command buffers and queues are implemented.
 
 Upstream-Status: Pending
 ---
- guest/bundle/src/RgfxCommandObjects.h              |  8 +++
+ guest/bundle/src/RgfxCommandObjects.h              |  9 ++++
  guest/bundle/src/RgfxCommandObjects.mm             | 61 ++++++++++++++++++++++
  guest/bundle/src/RgfxMetalDevice+Unsupported.mm    | 14 +++--
  guest/bundle/tests/queue_tests.mm                  | 23 +++++++++
@@ -23,7 +23,7 @@ diff --git a/guest/bundle/src/RgfxCommandObjects.h b/guest/bundle/src/RgfxComman
 index 4feef5e6014a3c8d877dfe904f867b640d2600e6..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/src/RgfxCommandObjects.h
 +++ b/guest/bundle/src/RgfxCommandObjects.h
-@@ -73,5 +73,13 @@
+@@ -73,5 +73,14 @@
  NS_ASSUME_NONNULL_BEGIN
  
  @class RgfxCmdBuffer;
