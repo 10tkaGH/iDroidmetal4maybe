@@ -11,8 +11,8 @@ their current behavior.
 Upstream-Status: Pending
 ---
  guest/bundle/src/RgfxEncoder.hpp | 8 ++++++++
- guest/bundle/src/RgfxEncoder.cpp | 25 +++++++++++++++++++++++++
- 2 files changed, 33 insertions(+)
+ guest/bundle/src/RgfxEncoder.cpp | 26 ++++++++++++++++++++++++++
+ 2 files changed, 34 insertions(+)
 
 diff --git a/guest/bundle/src/RgfxEncoder.hpp b/guest/bundle/src/RgfxEncoder.hpp
 index 0000000..0000000 100644
@@ -37,7 +37,7 @@ diff --git a/guest/bundle/src/RgfxEncoder.cpp b/guest/bundle/src/RgfxEncoder.cpp
 index 0000000..0000000 100644
 --- a/guest/bundle/src/RgfxEncoder.cpp
 +++ b/guest/bundle/src/RgfxEncoder.cpp
-@@ -71,6 +71,31 @@
+@@ -71,6 +71,32 @@
  	m_end = m_store + size;
  }
  
@@ -58,8 +58,8 @@ index 0000000..0000000 100644
 +
 +bool RgfxEncoder::bindToQueue(RgfxRingWriter &ring, RgfxObjId queue_obj_id, RgfxObjId cb_obj_id)
 +{
-+	if (m_ring != nullptr || m_store == nullptr || m_inBlock ||
-	    m_ops != m_store + kHeadroom + RGFX_COMMAND_BUFFER_OPS_OFFSET)
+++	if (m_ring != nullptr || m_store == nullptr || m_inBlock ||
++	    m_ops != m_store + kHeadroom + RGFX_COMMAND_BUFFER_OPS_OFFSET)
 +		return false;
 +	m_head.queue_obj_id = queue_obj_id;
 +	m_head.cb_obj_id = cb_obj_id;
