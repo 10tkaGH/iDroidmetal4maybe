@@ -10,13 +10,13 @@ expected queue and command-buffer IDs, and refuses segment encoders.
 Upstream-Status: Pending
 ---
  guest/bundle/tests/serializer_tests.cpp | 34 ++++++++++++++++++++++++++++++++++
- 1 file changed, 34 insertions(+)
+ 1 file changed, 35 insertions(+)
 
 diff --git a/guest/bundle/tests/serializer_tests.cpp b/guest/bundle/tests/serializer_tests.cpp
 index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/tests/serializer_tests.cpp
 +++ b/guest/bundle/tests/serializer_tests.cpp
-@@ -2011,4 +2011,37 @@
+@@ -2011,5 +2011,39 @@
  // `tag >> 12`, the op's group, as the host splits it.
  uint16_t opGroup(uint16_t tag) { return static_cast<uint16_t>(tag >> 12); }
  
@@ -56,7 +56,7 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
 +
  // The object and mesh stages' ops and the mesh draws, each in its own body.
  void test_mesh_ops()
-@@ -5955,4 +5988,5 @@
+@@ -5955,4 +5989,5 @@
  	test_pipeline_messages();
  	test_mesh_pipeline_messages();
  	test_mesh_ops();
