@@ -10,10 +10,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Canonicalize generated patch
+      - name: Inspect source after existing patches
         shell: bash
         run: |
           export IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches"
           scripts/gpu-sources.sh reims-vgpu || true
-          scripts/gpu-sources.sh save reims-vgpu
-          cat gpu/patches/reims-vgpu/0026-Add-Metal-4-command-allocator-storage.patch
+          git -C "$IDROID_GPU_SRC/reims-vgpu" am --abort || true
+          for f in guest/bundle/src/RgfxCommandObjects.h guest/bundle/src/RgfxCommandObjects.mm guest/bundle/src/RgfxMetalDevice+Unsupported.mm guest/bundle/tests/queue_tests.mm; do
+            echo "=== $f ==="
+            git -C "$IDROID_GPU_SRC/reims-vgpu" rev-parse "HEAD:$f"
+          done
+          cd "$IDROID_GPU_SRC/reims-vgpu"
+          echo '=== header ==='
+          grep -n -B4 -A8 '@class RgfxCmdBuffer' guest/bundle/src/RgfxCommandObjects.h
+          echo '=== command objects ==='
+          grep -n -B6 -A4 '@implementation RgfxCommandQueue' guest/bundle/src/RgfxCommandObjects.mm
+          echo '=== unsupported allocator ==='
+          grep -n -B3 -A14 'newCommandAllocator' guest/bundle/src/RgfxMetalDevice+Unsupported.mm
+          echo '=== queue tests ==='
+          grep -n -B5 -A12 'void rgfxQueueTests' guest/bundle/tests/queue_tests.mm
