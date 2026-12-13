@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OpenAI <noreply@openai.com>
+Date: Sun, 13 Dec 2026 17:30:00 +0000
+Subject: [PATCH] Add Metal 4 command allocator storage
+
+Implement the Metal 4 command allocator as the owner of detached RgfxEncoder
+streams. Each command buffer can acquire its own stream while recording; the
+allocator retains those streams through submission and completion, and reset
+releases them only when the application has ensured they are no longer in use.
+
+This is the allocator/storage object only. It does not advertise the Metal 4
+family or claim that Metal 4 command buffers and queues are implemented.
+
+Upstream-Status: Pending
+---
+ guest/bundle/src/RgfxCommandObjects.h              |  9 +++
+ guest/bundle/src/RgfxCommandObjects.mm             | 54 ++++++++++++++++++++++
+ guest/bundle/src/RgfxMetalDevice+Unsupported.mm    | 12 +++--
+ guest/bundle/tests/queue_tests.mm                  | 23 +++++++++
+ 4 files changed, 94 insertions(+), 4 deletions(-)
+
+diff --git a/guest/bundle/src/RgfxCommandObjects.h b/guest/bundle/src/RgfxCommandObjects.h
+index 4feef5e6014a3c8d877dfe904f867b640d2600e6..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/src/RgfxCommandObjects.h
++++ b/guest/bundle/src/RgfxCommandObjects.h
+@@ -73,5 +73,13 @@
+ NS_ASSUME_NONNULL_BEGIN
+ 
+ @class RgfxCmdBuffer;
++
++@interface Rgfx4CommandAllocator : NSObject <MTL4CommandAllocator>
++- (instancetype)initWithDevice:(nullable id<MTLDevice>)device
++                          label:(nullable NSString *)label;
++#ifdef __cplusplus
++- (RgfxEncoder *)rgfxNewEncoderWithReserve:(NSUInteger)reserve;
++#endif
++@end
++
+ // --- the command queue -------------------------------------------------------
+diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxCommandObjects.mm
+index 8d27d877b61a70b4aad2a575c65702fc526dc4ef..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/src/RgfxCommandObjects.mm
++++ b/guest/bundle/src/RgfxCommandObjects.mm
+@@ -747,5 +747,65 @@
+ 		scratch removeObject:none];
+ 	}
+ #endif
+ 
+++namespace {
+++struct Rgfx4CommandAllocatorState {
+++	std::mutex lock;
+++	std::vector<std::unique_ptr<RgfxEncoder>> streams;
+++};
+++} // namespace
+++
+++@implementation Rgfx4CommandAllocator {
+++	id<MTLDevice> _device;
+++	NSString *_label;
+++	Rgfx4CommandAllocatorState *_state;
+++}
+++
+++- (instancetype)initWithDevice:(id<MTLDevice>)device label:(NSString *)label
+++{
+++	self = [super init];
+++	if (self) {
+++		_device = device;
+++		_label = [label copy];
+++		_state = new Rgfx4CommandAllocatorState();
+++	}
+++	return self;
+++}
+++
+++- (void)dealloc
+++{
+++	delete _state;
+++}
+++
+++- (id<MTLDevice>)device { return _device; }
+++- (NSString *)label { return _label; }
+++
+++- (uint64_t)allocatedSize
+++{
+++	std::lock_guard<std::mutex> hold(_state->lock);
+++	uint64_t bytes = 0;
+++	for (const auto &stream : _state->streams)
+++		bytes += static_cast<uint64_t>(stream->capacity());
+++	return bytes;
+++}
+++
+++- (void)reset
+++{
+++	// Metal makes the caller responsible for ensuring all command buffers using this
+++	// allocator have completed before reset. Their detached streams are then safe to free.
+++	std::lock_guard<std::mutex> hold(_state->lock);
+++	_state->streams.clear();
+++}
+++
+++- (RgfxEncoder *)rgfxNewEncoderWithReserve:(NSUInteger)reserve
+++{
+++	std::unique_ptr<RgfxEncoder> stream(
+++	    new RgfxEncoder(static_cast<size_t>(reserve)));
+++	RgfxEncoder *result = stream.get();
+++	std::lock_guard<std::mutex> hold(_state->lock);
+++	_state->streams.push_back(std::move(stream));
+++	return result;
+++}
+++
+++@end
++
+ @implementation RgfxCommandQueue {
+diff --git a/guest/bundle/src/RgfxMetalDevice+Unsupported.mm b/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
+index 536562b1c491e79d29956dca8e3cd4cb364169cd..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
++++ b/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
+@@ -5,4 +5,5 @@
+ #import "RgfxMetalDevice+Unsupported.h"
+ 
+ #import "RgfxBlockCall.h"
++#import "RgfxCommandObjects.h"
+ #import "RgfxUnsupported.h"
+@@ -148,13 +149,13 @@
+-- (id<MTL4CommandAllocator>)newCommandAllocator
+-{
+-	RGFX_UNSUPPORTED(kMetal4);
+-	return nil;
+-}
+-
+-- (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
+-                                (MTL4CommandAllocatorDescriptor *)descriptor
+-                                                        error:(NSError **)error
+-{
+-	RGFX_UNSUPPORTED_ERROR(error, kMetal4);
+-	return nil;
+-}
++- (id<MTL4CommandAllocator>)newCommandAllocator
++{
++	return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
++}
++
++- (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
++                                (MTL4CommandAllocatorDescriptor *)descriptor
++                                                        error:(NSError **)error
++{
++	if (error)
++		*error = nil;
++	return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:descriptor.label];
++}
+diff --git a/guest/bundle/tests/queue_tests.mm b/guest/bundle/tests/queue_tests.mm
+index bac3a3d808972761fb613e445eaba924729736e2..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/tests/queue_tests.mm
++++ b/guest/bundle/tests/queue_tests.mm
+@@ -3282,5 +3282,26 @@
+ 	std::fprintf(stderr, "queue-lock: no case %s\\n", name);
+ 	return 1;
+ }
+ 
+++// The Metal 4 allocator owns detached command streams until reset, which Metal permits only
+++// after every command buffer recorded with that allocator has completed.
+++void test_metal4_allocator_owns_detached_streams()
+++{
+++	Rgfx4CommandAllocator *allocator =
+++	    [[Rgfx4CommandAllocator alloc] initWithDevice:nil label:@"Metal 4 test"];
+++	CHECK(allocator != nil);
+++	CHECK([allocator.label isEqualToString:@"Metal 4 test"]);
+++	CHECK([allocator allocatedSize] == 0);
+++
+++	RgfxEncoder *first = [allocator rgfxNewEncoderWithReserve:64];
+++	CHECK(first != nullptr);
+++	const uint64_t firstSize = [allocator allocatedSize];
+++	CHECK(firstSize > 0);
+++	RgfxEncoder *second = [allocator rgfxNewEncoderWithReserve:128];
+++	CHECK(second != nullptr && second != first);
+++	CHECK([allocator allocatedSize] > firstSize);
+++
+++	[allocator reset];
+++	CHECK([allocator allocatedSize] == 0);
+++}
++
+ void rgfxQueueTests(const char *self)
+ {
+ 	g_self = self;
++	test_metal4_allocator_owns_detached_streams();
+-- 
+2.39.5
