@@ -46,7 +46,7 @@ index 8d27d877b61a70b4aad2a575c65702fc526dc4ef..00000000000000000000000000000000
  	}
  #endif
  
-++namespace {
++namespace {
 +struct Rgfx4CommandAllocatorState {
 +	std::mutex lock;
 +	std::vector<std::unique_ptr<RgfxEncoder>> streams;
@@ -119,7 +119,7 @@ index 536562b1c491e79d29956dca8e3cd4cb364169cd..00000000000000000000000000000000
 +#import "RgfxCommandObjects.h"
  #import "RgfxUnsupported.h"
 @@ -148,13 +149,13 @@
--- (id<MTL4CommandAllocator>)newCommandAllocator
+--- (id<MTL4CommandAllocator>)newCommandAllocator
 -{
 -	RGFX_UNSUPPORTED(kMetal4);
 -	return nil;
@@ -132,7 +132,7 @@ index 536562b1c491e79d29956dca8e3cd4cb364169cd..00000000000000000000000000000000
 -	RGFX_UNSUPPORTED_ERROR(error, kMetal4);
 -	return nil;
 -}
-++- (id<MTL4CommandAllocator>)newCommandAllocator
++- (id<MTL4CommandAllocator>)newCommandAllocator
 +{
 +	return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
 +}
@@ -154,31 +154,36 @@ index bac3a3d808972761fb613e445eaba924729736e2..00000000000000000000000000000000
  	return 1;
  }
  
-++// The Metal 4 allocator owns detached command streams until reset, which Metal permits only
-++// after every command buffer recorded with that allocator has completed.
-++void test_metal4_allocator_owns_detached_streams()
-++{
-++	Rgfx4CommandAllocator *allocator =
-++	    [[Rgfx4CommandAllocator alloc] initWithDevice:nil label:@"Metal 4 test"];
-++	CHECK(allocator != nil);
-++	CHECK([allocator.label isEqualToString:@"Metal 4 test"]);
-++	CHECK([allocator allocatedSize] == 0);
-++
-++	RgfxEncoder *first = [allocator rgfxNewEncoderWithReserve:64];
-++	CHECK(first != nullptr);
-++	const uint64_t firstSize = [allocator allocatedSize];
-++	CHECK(firstSize > 0);
-++	RgfxEncoder *second = [allocator rgfxNewEncoderWithReserve:128];
-++	CHECK(second != nullptr && second != first);
-++	CHECK([allocator allocatedSize] > firstSize);
-++
-++	[allocator reset];
-++	CHECK([allocator allocatedSize] == 0);
-++}
++// The Metal 4 allocator owns detached command streams until reset, which Metal permits only
++// after every command buffer recorded with that allocator has completed.
++void test_metal4_allocator_owns_detached_streams()
++{
++	Rgfx4CommandAllocator *allocator =
++	    [[Rgfx4CommandAllocator alloc] initWithDevice:nil label:@"Metal 4 test"];
++	CHECK(allocator != nil);
++	CHECK([allocator.label isEqualToString:@"Metal 4 test"]);
++	CHECK([allocator allocatedSize] == 0);
++
++	RgfxEncoder *first = [allocator rgfxNewEncoderWithReserve:64];
++	CHECK(first != nullptr);
++	const uint64_t firstSize = [allocator allocatedSize];
++	CHECK(firstSize > 0);
++	RgfxEncoder *second = [allocator rgfxNewEncoderWithReserve:128];
++	CHECK(second != nullptr && second != first);
++	CHECK([allocator allocatedSize] > firstSize);
++
++	[allocator reset];
++	CHECK([allocator allocatedSize] == 0);
++}
 +
  void rgfxQueueTests(const char *self)
  {
  	g_self = self;
 +	test_metal4_allocator_owns_detached_streams();
+@@ -3287,3 +3309,4 @@
+ {
+ 	g_self = self;
++	test_metal4_allocator_owns_detached_streams();
+ 	test_an_apps_locks_hold_nothing_of_the_bundle();
 -- 
 2.39.5
