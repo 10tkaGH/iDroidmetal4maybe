@@ -9,14 +9,14 @@ expected queue and command-buffer IDs, and refuses segment encoders.
 
 Upstream-Status: Pending
 ---
- guest/bundle/tests/serializer_tests.cpp | 34 ++++++++++++++++++++++++++++++++++
+ guest/bundle/tests/serializer_tests.cpp | 35 +++++++++++++++++++++++++
  1 file changed, 35 insertions(+)
 
 diff --git a/guest/bundle/tests/serializer_tests.cpp b/guest/bundle/tests/serializer_tests.cpp
-index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..0000000000000000000000000000000000000000 100644
+index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..5c4392f1e49211f9ec630cc6e556a746a6638950 100644
 --- a/guest/bundle/tests/serializer_tests.cpp
 +++ b/guest/bundle/tests/serializer_tests.cpp
-@@ -2011,6 +2011,40 @@
+@@ -2011,6 +2011,40 @@ struct OpWalk {
  // `tag >> 12`, the op's group, as the host splits it.
  uint16_t opGroup(uint16_t tag) { return static_cast<uint16_t>(tag >> 12); }
  
@@ -57,7 +57,7 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
  // The object and mesh stages' ops and the mesh draws, each in its own body.
  void test_mesh_ops()
  {
-@@ -5955,6 +5989,7 @@
+@@ -5955,6 +5989,7 @@ int main(int argc, char **argv)
  	test_pipeline_messages();
  	test_mesh_pipeline_messages();
  	test_mesh_ops();
@@ -65,5 +65,3 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
  	test_ring_wrap_and_no_room();
  	test_ring_doorbell_follows_the_mark();
  	test_ring_doorbell_asks_where_the_device_takes_them();
--- 
-2.39.5
