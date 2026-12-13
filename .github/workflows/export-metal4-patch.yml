@@ -16,8 +16,14 @@ jobs:
           set -e
           export IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches"
           scripts/gpu-sources.sh reims-vgpu || true
-          GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z git -C "$IDROID_GPU_SRC/reims-vgpu" am --skip || true
           DIR="$IDROID_GPU_SRC/reims-vgpu"
+          git -C "$DIR" am --abort || true
+          PATCH_DIR="$GITHUB_WORKSPACE/gpu/patches/reims-vgpu"
+          for patch in "$PATCH_DIR"/00[0-2][0-9]-*.patch; do
+            [[ "$patch" == *0026-* ]] && continue
+            GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
+              git -C "$DIR" am "$patch"
+          done
           python3 - <<'PY'
           from pathlib import Path
 
@@ -33,7 +39,9 @@ jobs:
 
           replace_once(
               "guest/bundle/src/RgfxCommandObjects.h",
-              "@class RgfxCmdBuffer;\\n\\n// --- the command queue",
+              """@class RgfxCmdBuffer;
+
+          // --- the command queue""",
               """@class RgfxCmdBuffer;
 
           @interface Rgfx4CommandAllocator : NSObject <MTL4CommandAllocator>
@@ -111,41 +119,48 @@ jobs:
           """
           replace_once(
               "guest/bundle/src/RgfxCommandObjects.mm",
-              "#endif\\n\\n@implementation RgfxCommandQueue {",
-              "#endif\\n\\n" + allocator_impl + "@implementation RgfxCommandQueue {"
+              """#endif
+
+          @implementation RgfxCommandQueue {""",
+              """#endif
+
+          """ + allocator_impl + """@implementation RgfxCommandQueue {"""
           )
 
           replace_once(
               "guest/bundle/src/RgfxMetalDevice+Unsupported.mm",
-              '#import "RgfxBlockCall.h"\\n#import "RgfxUnsupported.h"',
-              '#import "RgfxBlockCall.h"\\n#import "RgfxCommandObjects.h"\\n#import "RgfxUnsupported.h"'
+              """#import "RgfxBlockCall.h"
+          #import "RgfxUnsupported.h"""",
+              """#import "RgfxBlockCall.h"
+          #import "RgfxCommandObjects.h"
+          #import "RgfxUnsupported.h""""
           )
 
           old_methods = """- (id<MTL4CommandAllocator>)newCommandAllocator
           {
-          \tRGFX_UNSUPPORTED(kMetal4);
-          \treturn nil;
+          	RGFX_UNSUPPORTED(kMetal4);
+          	return nil;
           }
 
           - (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
                                           (MTL4CommandAllocatorDescriptor *)descriptor
                                                                   error:(NSError **)error
           {
-          \tRGFX_UNSUPPORTED_ERROR(error, kMetal4);
-          \treturn nil;
+          	RGFX_UNSUPPORTED_ERROR(error, kMetal4);
+          	return nil;
           }"""
           new_methods = """- (id<MTL4CommandAllocator>)newCommandAllocator
           {
-          \treturn [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
+          	return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
           }
 
           - (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
                                           (MTL4CommandAllocatorDescriptor *)descriptor
                                                                   error:(NSError **)error
           {
-          \tif (error)
-          \t\t*error = nil;
-          \treturn [[Rgfx4CommandAllocator alloc] initWithDevice:self label:descriptor.label];
+          	if (error)
+          		*error = nil;
+          	return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:descriptor.label];
           }"""
           replace_once("guest/bundle/src/RgfxMetalDevice+Unsupported.mm", old_methods, new_methods)
 
@@ -174,13 +189,22 @@ jobs:
           """
           replace_once(
               "guest/bundle/tests/queue_tests.mm",
-              "void rgfxQueueTests(const char *self)\\n{",
-              allocator_test + "void rgfxQueueTests(const char *self)\\n{"
+              """void rgfxQueueTests(const char *self)
+          {""",
+              allocator_test + """void rgfxQueueTests(const char *self)
+          {"""
           )
           replace_once(
               "guest/bundle/tests/queue_tests.mm",
-              "void rgfxQueueTests(const char *self)\\n{\\n\\tg_self = self;\\n",
-              "void rgfxQueueTests(const char *self)\\n{\\n\\tg_self = self;\\n\\ttest_metal4_allocator_owns_detached_streams();\\n"
+              """void rgfxQueueTests(const char *self)
+          {
+          	g_self = self;
+          """,
+              """void rgfxQueueTests(const char *self)
+          {
+          	g_self = self;
+          	test_metal4_allocator_owns_detached_streams();
+          """
           )
           PY
           git -C "$DIR" add -A
