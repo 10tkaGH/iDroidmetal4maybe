@@ -56,7 +56,8 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
 +
  // The object and mesh stages' ops and the mesh draws, each in its own body.
  void test_mesh_ops()
- {@@ -5955,6 +5989,7 @@
+ {
+@@ -5955,6 +5989,7 @@
  	test_pipeline_messages();
  	test_mesh_pipeline_messages();
  	test_mesh_ops();
