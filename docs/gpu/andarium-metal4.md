@@ -74,14 +74,16 @@ Do not start by flipping the Metal 4 family bit. The first vertical slice should
 The target acceptance device is the MediaTek Mali-G720 MC7 in the Xiaomi Mi 15T. Adreno results do not count as target validation. The current repo has not yet implemented this slice, built it, or run it on that device.
 
 
-## Work started on `metal4-v0.7.1`
+## Work started on `ci/metal4-detached-encoder-check`
 
-The first source change is patch `reims-vgpu/0024`: it introduces a detached
-`RgfxEncoder` that can record a command stream before a Metal 4 command queue is
-selected, then bind the stream to the queue and command-buffer IDs at submission.
-This is only the command-stream ownership primitive. It does not yet implement
-`MTL4CommandQueue`, `MTL4CommandBuffer`, `MTL4CommandAllocator`, their Objective-C
-factories, the host submission/completion protocol, or Metal 4 capability reporting.
+The current branch has three incremental changes in the pinned `reims-vgpu` patch series:
 
-The patch is not yet compile-tested or applied against a fresh source checkout.
-Keep `.metal4` unsupported until the complete end-to-end implementation and tests pass.
+- **0024 — detached command streams:** adds an `RgfxEncoder` that can record before a queue is selected, then bind to queue and command-buffer IDs at submission.
+- **0025 — regression test:** checks that detached streams cannot publish before binding, bind only once, preserve the assigned IDs, and reject segment encoders.
+- **0026 — allocator storage:** adds the `Rgfx4CommandAllocator` object and device factories. It owns detached encoder streams, reports their allocation size, and releases them on `reset()`. A unit test covers allocation accounting and reset.
+
+The GPU patch workflow has confirmed that all 26 patches apply and read back as saved, and the toolchain check passes. The per-commit compile job is still running. A separate macOS workflow is queued to compile and run the guest serialiser and command-object tests; the Objective-C++ implementation is not yet verified by that build.
+
+This is still only the allocator/storage layer. The branch does **not** yet implement the Metal 4 command-buffer and command-queue objects, the Metal 4 compute/render encoder surface, host Vulkan submission/completion for those objects, or truthful Metal 4 capability reporting. No installable APK or successful Andarium boot has been produced.
+
+Keep `.metal4` unsupported until the full command-buffer/queue path and the Android Vulkan host implementation pass end-to-end tests on the MediaTek Mali-G720 MC7.
