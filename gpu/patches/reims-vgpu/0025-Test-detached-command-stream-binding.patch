@@ -19,7 +19,7 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
 @@ -2011,4 +2011,37 @@
  // `tag >> 12`, the op's group, as the host splits it.
  uint16_t opGroup(uint16_t tag) { return static_cast<uint16_t>(tag >> 12); }
-
+ 
 +// A Metal 4 command buffer records before its queue is selected. Binding supplies the queue
 +// identity exactly once; the resulting wire message must be indistinguishable from a bound
 +// command buffer, while a segment (which has no command-buffer header) must never be bindable.
