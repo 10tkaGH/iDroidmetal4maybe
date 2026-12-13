@@ -10,16 +10,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Generate allocator patch from source commit
+      - name: Generate allocator patch from pinned source
         shell: bash
         run: |
-          set -e
-          export IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches"
-          scripts/gpu-sources.sh reims-vgpu || true
-          DIR="$IDROID_GPU_SRC/reims-vgpu"
-          git -C "$DIR" am --abort || true
+          set -euo pipefail
+          DIR="$GITHUB_WORKSPACE/build/reims-vgpu"
           PATCH_DIR="$GITHUB_WORKSPACE/gpu/patches/reims-vgpu"
-          for patch in "$PATCH_DIR"/00[0-2][0-9]-*.patch; do
+          OUT="$GITHUB_WORKSPACE/build/generated-patches"
+          mkdir -p "$(dirname "$DIR")" "$OUT"
+          git init -q "$DIR"
+          git -C "$DIR" remote add origin https://github.com/steelbrain/reims-vgpu.git
+          git -C "$DIR" fetch -q --depth 1 origin abc5591f05303feed659d4236edfdef15c03aec7
+          git -C "$DIR" checkout -q -B idroid FETCH_HEAD
+          (cd "$DIR" && bash "$PATCH_DIR/prepare.sh")
+          PREP_HASH="$(for f in "$PATCH_DIR"/*; do if [ -f "$f" ] && [[ "${f%.patch}" = "$f" ]]; then cat "$f"; fi; done | git -C "$DIR" hash-object --stdin)"
+          GIT_AUTHOR_NAME=iDroid GIT_AUTHOR_EMAIL=idroid@localhost GIT_AUTHOR_DATE=2000-01-01T00:00:00Z \
+          GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
+            git -C "$DIR" add -A
+          GIT_AUTHOR_NAME=iDroid GIT_AUTHOR_EMAIL=idroid@localhost GIT_AUTHOR_DATE=2000-01-01T00:00:00Z \
+          GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
+            git -C "$DIR" commit -q --allow-empty -m "iDroid: gpu/patches/reims-vgpu/prepare.sh ($PREP_HASH)"
+          git -C "$DIR" update-ref refs/idroid/base HEAD
+          for patch in "$PATCH_DIR"/[0-9][0-9][0-9][0-9]-*.patch; do
             [[ "$patch" == *0026-* ]] && continue
             GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
               git -C "$DIR" am "$patch"
@@ -27,7 +39,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          root = Path("build/gpu-patches/reims-vgpu")
+          root = Path("build/reims-vgpu")
 
           def replace_once(path, old, new):
               p = root / path
@@ -207,6 +219,9 @@ jobs:
           git -C "$DIR" add -A
           GIT_AUTHOR_NAME=iDroid GIT_AUTHOR_EMAIL=idroid@localhost GIT_AUTHOR_DATE=2000-01-01T00:00:00Z \
           GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
-            git -C "$DIR" commit -m "Add Metal 4 command allocator storage"
-          scripts/gpu-sources.sh save reims-vgpu
-          cat gpu/patches/reims-vgpu/0026-Add-Metal-4-command-allocator-storage.patch
+            git -C "$DIR" commit -q -m "Add Metal 4 command allocator storage"
+          GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+            git -C "$DIR" format-patch -q --zero-commit --no-signature --full-index -N \
+            -o "$OUT" refs/idroid/base..HEAD
+          ls -1 "$OUT"
+          cat "$OUT/0026-Add-Metal-4-command-allocator-storage.patch"
