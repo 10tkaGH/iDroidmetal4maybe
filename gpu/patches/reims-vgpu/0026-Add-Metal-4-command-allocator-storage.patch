@@ -38,10 +38,10 @@ index 4feef5e6014a3c8d877dfe904f867b640d2600e6..00000000000000000000000000000000
 +
  // --- the command queue -------------------------------------------------------
 diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxCommandObjects.mm
-index 8d27d877b61a70b4aad2a575c65702fc526dc4ef..0000000000000000000000000000000000000000 100644
+index 0b5a85838ca541b9e77b9b4c279f003c10398933..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/src/RgfxCommandObjects.mm
 +++ b/guest/bundle/src/RgfxCommandObjects.mm
-@@ -747,5 +747,66 @@
+@@ -748,5 +748,66 @@
  	[scratch removeObject:none];
  }
  #endif
