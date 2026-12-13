@@ -71,8 +71,8 @@ index 5f0b4e646f44ecc6f1f1965a6f6634e6036c24b5..6cbe70fef17a96dddaaf2b68632fc14f
  .PHONY: all test bundle package sweep bench pipelines res submit-probe upload-probe shtex-probe icb-probe \
 -	encode-probe reflection-check pipeline-reflection-check peer-test peer-test-build clean
 +	encode-probe reflection-check pipeline-reflection-check metal4-test peer-test peer-test-build clean
- 
 +
+ 
 +# Run the Metal 4 command-buffer bridge test independently on a host with a Metal device.
 +metal4-test: $(METAL4_TESTBIN)
 +	$(METAL4_TESTBIN)
