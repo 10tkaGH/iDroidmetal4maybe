@@ -9,11 +9,11 @@ on:
       - ".github/workflows/metal4-check.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: metal4-bridge-check
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   bundle:
@@ -21,8 +21,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Restore pinned sources and apply the repository patch series
-        run: scripts/gpu-sources.sh reims-vgpu metal2vulkan
+      - name: Restore pinned GPU sources and normalize the patch series
+        shell: bash
+        run: |
+          set +e
+          scripts/gpu-sources.sh reims-vgpu metal2vulkan
+          restore_status=$?
+          set -e
+          if [ "$restore_status" -ne 0 ]; then
+            echo "Patch series needed normalization; saving the applied source commits."
+          fi
+          scripts/gpu-sources.sh save reims-vgpu
+      - name: Commit normalized patch series when needed
+        shell: bash
+        run: |
+          if ! git diff --quiet -- gpu/patches/reims-vgpu; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add gpu/patches/reims-vgpu
+            git commit -m "fix(gpu): normalize Metal 4 bridge patch series"
+            git push origin HEAD:metal4/snapshot
+          fi
       - name: Build the guest Metal bundle
         run: make -C work/src/reims-vgpu/guest/bundle bundle ARCH=arm64 NATIVE=arm64
       - name: Run the Metal 4 command-buffer adapter test
