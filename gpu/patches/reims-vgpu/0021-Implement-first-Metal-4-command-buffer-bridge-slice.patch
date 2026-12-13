@@ -1,0 +1,840 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:03:57 +0000
+Subject: [PATCH] Implement first Metal 4 command-buffer bridge slice
+
+Adapt Metal 4 queue, command-buffer and allocator entry points to the existing reims-vgpu command stream. The Metal 4 compute encoder forwards buffer-copy operations to the existing blit encoder and keeps completion accounting before allocator reset and buffer reuse. Metal 4 family reporting remains disabled until the compiler, argument-table and render paths are implemented.
+
+Test: metal4_command_tests.mm copies and verifies GPU buffer bytes, then reuses the command buffer after completion.
+
+Upstream-Status: Pending
+Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+---
+ guest/bundle/Makefile                         |  17 +-
+ guest/bundle/src/RgfxMetal4Objects.h          |  41 ++
+ guest/bundle/src/RgfxMetal4Objects.mm         | 467 ++++++++++++++++++
+ guest/bundle/src/RgfxMetalDevice+Metal4.mm    |  95 ++++
+ .../bundle/src/RgfxMetalDevice+Unsupported.mm |  33 --
+ guest/bundle/tests/metal4_command_tests.mm    |  91 ++++
+ 6 files changed, 709 insertions(+), 35 deletions(-)
+ create mode 100644 guest/bundle/src/RgfxMetal4Objects.h
+ create mode 100644 guest/bundle/src/RgfxMetal4Objects.mm
+ create mode 100644 guest/bundle/src/RgfxMetalDevice+Metal4.mm
+ create mode 100644 guest/bundle/tests/metal4_command_tests.mm
+
+diff --git a/guest/bundle/Makefile b/guest/bundle/Makefile
+index 5f0b4e646f44ecc6f1f1965a6f6634e6036c24b5..6cbe70fef17a96dddaaf2b68632fc14f42f413fd 100644
+--- a/guest/bundle/Makefile
++++ b/guest/bundle/Makefile
+@@ -171,6 +171,7 @@ MEMBERS_TESTBIN = $(BUILD)/protocol_members_tests
+ VIDEO_TESTBIN = $(BUILD)/video_h264_tests
+ VIDEO_H265_TESTBIN = $(BUILD)/video_h265_tests
+ VIDEO_DRIVER_TESTBIN = $(BUILD)/video_driver_tests
++METAL4_TESTBIN = $(BUILD)/metal4_command_tests
+ BUNDLEBIN     = $(BUILD)/reims-graphics.bundle
+ 
+ all: $(CORE_OBJ_ARCH)
+@@ -219,6 +220,13 @@ $(SHELL_TESTBIN): $(CORE_OBJ_NAT) $(WRAP_OBJ_NAT) $(SHELL_TESTSRCS) $(HEADERS) $
+ 	$(CXX) -arch $(NATIVE) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -I tests \
+ 		$(CORE_OBJ_NAT) $(WRAP_OBJ_NAT) $(SHELL_TESTSRCS) $(FRAMEWORKS) -framework CoreVideo -o $@
+ 
++# Metal 4's first vertical slice: exercise a real MTL4-shaped command buffer, allocator and
++# queue against Metal's buffer-copy operation. The test runs on this Mac's native GPU.
++$(METAL4_TESTBIN): $(CORE_OBJ_NAT) $(WRAP_OBJ_NAT) tests/metal4_command_tests.mm $(HEADERS) Makefile
++	@mkdir -p $(@D)
++	$(CXX) -arch $(NATIVE) $(CXXFLAGS) $(OBJCXXFLAGS) $(PROTOCOL_QUIET) -I tests \
++		$(CORE_OBJ_NAT) $(WRAP_OBJ_NAT) tests/metal4_command_tests.mm $(FRAMEWORKS) -framework CoreVideo -o $@
++
+ # A Core Image kernel library, compiled from tests/ci_kernel.metal for the shell tests' extern
+ # functions; built here, never committed. Built for macOS 14 and Metal 3.1: a guest's Metal on
+ # macOS 26 refuses the macOS 27 SDK's default language version and deployment target.
+@@ -447,7 +455,7 @@ $(VIDEO_DRIVER_TESTBIN): $(VIDEO_DRIVER_TESTOBJS) tests/video_driver_tests.cpp $
+ test: $(SER_TESTBIN) $(AIR_TESTBIN) $(AIR_LIB) $(AIR_OLD_LIB) $(AIR_11_LIB) $(AIR_REFLECTED) $(ORACLE_REFLECTION_LIB) \
+ 	$(ORACLE_OVERLAP_LIB) $(ORACLE_FNREFLECT_LIB) $(STAGE_ATTRIBUTES_LIB) $(PREDICATED_ARGUMENTS_LIB) \
+ 	$(UNDECIDED_LOCATIONS_LIB) \
+-	$(SHELL_TESTBIN) $(CI_KERNEL) $(STITCHABLE) $(STITCH_CONSTANTS) $(PATCH_LIB) $(STAGE_IN_ORACLE_LIB) \
++	$(SHELL_TESTBIN) $(METAL4_TESTBIN) $(CI_KERNEL) $(STITCHABLE) $(STITCH_CONSTANTS) $(PATCH_LIB) $(STAGE_IN_ORACLE_LIB) \
+ 	$(INHERIT_TESTBIN) \
+ 	$(MEMBERS_TESTBIN) $(VIDEO_TESTBIN) $(VIDEO_H265_TESTBIN) $(VIDEO_DRIVER_TESTBIN) $(BUNDLEBIN)
+ 	bash tests/bundle_exit_check.sh $(BUNDLEBIN) $(CORE_OBJ_ARCH) $(SHELL_OBJ_ARCH) $(VIDEO_OBJ_ARCH)
+@@ -463,6 +471,7 @@ test: $(SER_TESTBIN) $(AIR_TESTBIN) $(AIR_LIB) $(AIR_OLD_LIB) $(AIR_11_LIB) $(AI
+ 		RGFX_STAGE_ATTRIBUTES=$(STAGE_ATTRIBUTES_LIB) RGFX_STAGE_ATTRIBUTES_SRC=tests/stage_attributes.metal \
+ 		RGFX_PREDICATED_ARGUMENTS=$(PREDICATED_ARGUMENTS_LIB) RGFX_UNDECIDED_LOCATIONS=$(UNDECIDED_LOCATIONS_LIB) \
+ 		RGFX_ORACLE_FNREFLECT_SRC=tools/oracle/oracle_fnreflect.metal $(SHELL_TESTBIN)
++	@$(METAL4_TESTBIN); result=$$?; if [ $$result -eq 77 ]; then echo "Metal 4 command test skipped (no Metal device)"; elif [ $$result -ne 0 ]; then exit $$result; fi
+ 	arch -$(ARCH) $(INHERIT_TESTBIN) $(BUNDLEBIN)
+ 	arch -$(ARCH) $(MEMBERS_TESTBIN) $(BUNDLEBIN) tests/protocol_members.txt \
+ 		tests/protocol_members_releases.txt src
+@@ -748,5 +757,9 @@ clean:
+ 	rm -rf $(BUILD)
+ 
+ .PHONY: all test bundle package sweep bench pipelines res submit-probe upload-probe shtex-probe icb-probe \
+-	encode-probe reflection-check pipeline-reflection-check peer-test peer-test-build clean
++	encode-probe reflection-check pipeline-reflection-check metal4-test peer-test peer-test-build clean
+ 
++
++# Run the Metal 4 command-buffer bridge test independently on a host with a Metal device.
++metal4-test: $(METAL4_TESTBIN)
++	$(METAL4_TESTBIN)
+diff --git a/guest/bundle/src/RgfxMetal4Objects.h b/guest/bundle/src/RgfxMetal4Objects.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..706ecb6a5d22dd20e0799054b7f24891b0be9307
+--- /dev/null
++++ b/guest/bundle/src/RgfxMetal4Objects.h
+@@ -0,0 +1,41 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later */
++
++#ifndef RGFX_METAL4_OBJECTS_H_
++#define RGFX_METAL4_OBJECTS_H_
++
++#import <Metal/Metal.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++/// A Metal 4 allocator token. Command recording storage remains owned by the existing
++/// reims-vgpu command-buffer encoder and its shared region; this object enforces Metal 4's
++/// single-active-command-buffer rule and owns no separate heap (allocatedSize is therefore 0).
++@interface RgfxMetal4CommandAllocator : NSObject <MTL4CommandAllocator>
++- (instancetype)initWithDevice:(id<MTLDevice>)device label:(nullable NSString *)label;
++- (BOOL)rgfxAcquireForCommandBuffer:(id)commandBuffer;
++- (void)rgfxReleaseFromCommandBuffer:(id)commandBuffer;
++- (void)rgfxMarkSubmitted;
++- (void)rgfxMarkCompleted;
++@end
++
++/// Metal 4 command buffer backed by the existing, tested reims-vgpu command stream.
++@interface RgfxMetal4CommandBuffer : NSObject <MTL4CommandBuffer>
++- (instancetype)initWithDevice:(id<MTLDevice>)device commandQueue:(id<MTLCommandQueue>)queue;
++- (nullable id<MTLCommandBuffer>)rgfxLegacyCommandBuffer;
++- (BOOL)rgfxCanCommit;
++- (BOOL)rgfxCommit;
++- (void)rgfxWaitUntilCompleted;
++- (void)rgfxComputeEncoderDidEnd:(id)encoder;
++@end
++
++/// Metal 4 queue adapter. MTL4 queues currently share a device-local legacy queue, preserving
++/// submission order while the separate Metal 4 wire queue and cross-queue scheduling are built.
++@interface RgfxMetal4CommandQueue : NSObject <MTL4CommandQueue>
++- (instancetype)initWithDevice:(id<MTLDevice>)device
++                   commandQueue:(id<MTLCommandQueue>)queue
++                          label:(nullable NSString *)label;
++@end
++
++NS_ASSUME_NONNULL_END
++
++#endif // RGFX_METAL4_OBJECTS_H_
+diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
+new file mode 100644
+index 0000000000000000000000000000000000000000..97f223ca1e094aa0de3658edb38f92d7310421b1
+--- /dev/null
++++ b/guest/bundle/src/RgfxMetal4Objects.mm
+@@ -0,0 +1,467 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later */
++
++#import "RgfxMetal4Objects.h"
++#import "RgfxCommandObjects.h"
++#import "RgfxMetalError.h"
++
++#include <objc/runtime.h>
++
++namespace {
++
++Method rgfxMethod(Class cls, SEL selector)
++{
++    return class_getInstanceMethod(cls, selector);
++}
++
++NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
++{
++    Method method = rgfxMethod(cls, selector);
++    return method != nullptr ? [NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(method)]
++                             : nil;
++}
++
++} // namespace
++
++@implementation RgfxMetal4CommandAllocator {
++    __weak id<MTLDevice> _device;
++    NSString *_allocatorLabel;
++    NSLock *_lock;
++    __weak id _activeCommandBuffer;
++    NSUInteger _inFlight;
++}
++
++- (instancetype)initWithDevice:(id<MTLDevice>)device label:(NSString *)label
++{
++    self = [super init];
++    if (self) {
++        _device = device;
++        _allocatorLabel = [label copy];
++        _lock = [[NSLock alloc] init];
++    }
++    return self;
++}
++
++- (id<MTLDevice>)device { return _device; }
++- (NSString *)label { return _allocatorLabel; }
++
++// The adapter does not allocate private command memory: RgfxEncoder owns the command stream
++// storage in the device region. Returning zero is exact for memory owned by this allocator.
++- (uint64_t)allocatedSize { return 0; }
++
++- (BOOL)rgfxAcquireForCommandBuffer:(id)commandBuffer
++{
++    [_lock lock];
++    BOOL acquired = _activeCommandBuffer == nil;
++    if (acquired)
++        _activeCommandBuffer = commandBuffer;
++    [_lock unlock];
++    return acquired;
++}
++
++- (void)rgfxReleaseFromCommandBuffer:(id)commandBuffer
++{
++    [_lock lock];
++    if (_activeCommandBuffer == commandBuffer)
++        _activeCommandBuffer = nil;
++    [_lock unlock];
++}
++
++- (void)rgfxMarkSubmitted
++{
++    [_lock lock];
++    _inFlight++;
++    [_lock unlock];
++}
++
++- (void)rgfxMarkCompleted
++{
++    [_lock lock];
++    if (_inFlight != 0)
++        _inFlight--;
++    [_lock unlock];
++}
++
++- (void)reset
++{
++    [_lock lock];
++    BOOL idle = _activeCommandBuffer == nil && _inFlight == 0;
++    [_lock unlock];
++    if (!idle)
++        RgfxMetalAssertionFailed("-[MTL4CommandAllocator reset]",
++                                 @"Resetting a command allocator with an active or in-flight buffer");
++    // There is no allocator-owned heap to reset or recycle. The only memory associated with a
++    // command buffer is held by that buffer's RgfxEncoder until completion.
++}
++
++@end
++
++@interface RgfxMetal4ComputeEncoder : NSProxy <MTL4ComputeCommandEncoder>
++- (instancetype)initWithOwner:(RgfxMetal4CommandBuffer *)owner;
++- (void)rgfxFinish;
++@end
++
++@implementation RgfxMetal4ComputeEncoder {
++    __weak RgfxMetal4CommandBuffer *_owner;
++    id _legacyEncoder;
++    BOOL _legacyIsBlit;
++    BOOL _ended;
++    NSString *_encoderLabel;
++    MTLStages _stages;
++}
++
++- (instancetype)initWithOwner:(RgfxMetal4CommandBuffer *)owner
++{
++    self = [super init];
++    if (self)
++        _owner = owner;
++    return self;
++}
++
++- (id<MTLDevice>)device { return _owner.device; }
++- (id<MTL4CommandBuffer>)commandBuffer { return _owner; }
++- (NSString *)label { return _encoderLabel; }
++- (void)setLabel:(NSString *)label { _encoderLabel = [label copy]; }
++- (MTLStages)stages { return _stages; }
++
++- (Class)rgfxTargetClassForSelector:(SEL)selector preferBlit:(BOOL *)preferBlit
++{
++    BOOL compute = rgfxMethod([RgfxComputeCommandEncoder class], selector) != nullptr;
++    BOOL blit = rgfxMethod([RgfxBlitCommandEncoder class], selector) != nullptr;
++    if (!compute && !blit)
++        return Nil;
++    if (compute && blit) {
++        if (_legacyEncoder != nil) {
++            *preferBlit = _legacyIsBlit;
++            return _legacyIsBlit ? [RgfxBlitCommandEncoder class] : [RgfxComputeCommandEncoder class];
++        }
++        *preferBlit = NO;
++        return [RgfxComputeCommandEncoder class];
++    }
++    *preferBlit = blit;
++    return blit ? [RgfxBlitCommandEncoder class] : [RgfxComputeCommandEncoder class];
++}
++
++- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector
++{
++    if (selector == @selector(endEncoding) || selector == @selector(device) ||
++        selector == @selector(commandBuffer) || selector == @selector(label) ||
++        selector == @selector(setLabel:) || selector == @selector(stages))
++        return rgfxSignatureFor([RgfxMetal4ComputeEncoder class], selector);
++    BOOL blit = NO;
++    Class target = [self rgfxTargetClassForSelector:selector preferBlit:&blit];
++    return target != Nil ? rgfxSignatureFor(target, selector) : nil;
++}
++
++- (BOOL)respondsToSelector:(SEL)selector
++{
++    if (selector == @selector(endEncoding) || selector == @selector(device) ||
++        selector == @selector(commandBuffer) || selector == @selector(label) ||
++        selector == @selector(setLabel:) || selector == @selector(stages))
++        return YES;
++    BOOL blit = NO;
++    return [self rgfxTargetClassForSelector:selector preferBlit:&blit] != Nil;
++}
++
++- (id)rgfxLegacyEncoderForClass:(Class)targetClass blit:(BOOL)blit
++{
++    if (_ended)
++        RgfxMetalAssertionFailed("-[MTL4ComputeCommandEncoder encode]", @"Encoding after endEncoding");
++    if (_legacyEncoder != nil && _legacyIsBlit != blit) {
++        [_legacyEncoder endEncoding];
++        _legacyEncoder = nil;
++    }
++    if (_legacyEncoder == nil) {
++        id<MTLCommandBuffer> legacy = [_owner rgfxLegacyCommandBuffer];
++        if (blit)
++            _legacyEncoder = [legacy blitCommandEncoder];
++        else
++            _legacyEncoder = [legacy computeCommandEncoder];
++        _legacyIsBlit = blit;
++        if (_legacyEncoder == nil)
++            RgfxMetalAssertionFailed("-[MTL4ComputeCommandEncoder encode]",
++                                     @"The legacy command buffer could not create an encoder");
++        if (_encoderLabel != nil && [_legacyEncoder respondsToSelector:@selector(setLabel:)])
++            [_legacyEncoder setLabel:_encoderLabel];
++    }
++    (void)targetClass;
++    return _legacyEncoder;
++}
++
++- (void)forwardInvocation:(NSInvocation *)invocation
++{
++    BOOL blit = NO;
++    Class targetClass = [self rgfxTargetClassForSelector:invocation.selector preferBlit:&blit];
++    if (targetClass == Nil)
++        [self doesNotRecognizeSelector:invocation.selector];
++    id target = [self rgfxLegacyEncoderForClass:targetClass blit:blit];
++    [invocation invokeWithTarget:target];
++    if (blit)
++        _stages |= MTLStageBlit;
++    else
++        _stages |= MTLStageDispatch;
++}
++
++- (void)endEncoding
++{
++    if (_ended)
++        return;
++    _ended = YES;
++    if (_legacyEncoder != nil) {
++        [_legacyEncoder endEncoding];
++        _legacyEncoder = nil;
++    }
++    [_owner rgfxComputeEncoderDidEnd:self];
++}
++
++@end
++
++@implementation RgfxMetal4CommandBuffer {
++    __weak id<MTLDevice> _device;
++    id<MTLCommandQueue> _legacyQueue;
++    id<MTLCommandBuffer> _legacyBuffer;
++    RgfxMetal4CommandAllocator *_allocator;
++    RgfxMetal4ComputeEncoder *_activeEncoder;
++    NSString *_bufferLabel;
++    NSLock *_lock;
++    BOOL _begun;
++    BOOL _ended;
++    BOOL _committed;
++    BOOL _completed;
++}
++
++- (instancetype)initWithDevice:(id<MTLDevice>)device commandQueue:(id<MTLCommandQueue>)queue
++{
++    self = [super init];
++    if (self) {
++        _device = device;
++        _legacyQueue = queue;
++        _lock = [[NSLock alloc] init];
++    }
++    return self;
++}
++
++- (id<MTLDevice>)device { return _device; }
++- (NSString *)label { return _bufferLabel; }
++- (void)setLabel:(NSString *)label { _bufferLabel = [label copy]; }
++
++- (id<MTLCommandBuffer>)rgfxLegacyCommandBuffer { return _legacyBuffer; }
++
++- (void)beginCommandBufferWithAllocator:(id<MTL4CommandAllocator>)allocator
++{
++    if (![allocator isKindOfClass:[RgfxMetal4CommandAllocator class]] || allocator.device != self.device)
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer beginCommandBufferWithAllocator:]",
++                                 @"Allocator was not created by this Metal device");
++
++    [_lock lock];
++    BOOL canBegin = !_begun || (_ended && _completed);
++    [_lock unlock];
++    if (!canBegin)
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer beginCommandBufferWithAllocator:]",
++                                 @"Command buffer is still in use");
++    if (![(RgfxMetal4CommandAllocator *)allocator rgfxAcquireForCommandBuffer:self])
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer beginCommandBufferWithAllocator:]",
++                                 @"Command allocator is already attached to another command buffer");
++
++    [_lock lock];
++    _allocator = (RgfxMetal4CommandAllocator *)allocator;
++    _legacyBuffer = [_legacyQueue commandBuffer];
++    _activeEncoder = nil;
++    _begun = YES;
++    _ended = NO;
++    _committed = NO;
++    _completed = NO;
++    [_lock unlock];
++    if (_legacyBuffer == nil) {
++        [_allocator rgfxReleaseFromCommandBuffer:self];
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer beginCommandBufferWithAllocator:]",
++                                 @"The backing command queue could not create a command buffer");
++    }
++    if (_bufferLabel != nil && [_legacyBuffer respondsToSelector:@selector(setLabel:)])
++        _legacyBuffer.label = _bufferLabel;
++}
++
++- (void)beginCommandBufferWithAllocator:(id<MTL4CommandAllocator>)allocator
++                                options:(MTL4CommandBufferOptions *)options
++{
++    if (options.logState != nil)
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer beginCommandBufferWithAllocator:options:]",
++                                 @"Metal 4 shader logging is not implemented by the Android host");
++    [self beginCommandBufferWithAllocator:allocator];
++}
++
++- (void)endCommandBuffer
++{
++    [_lock lock];
++    BOOL valid = _begun && !_ended && _legacyBuffer != nil;
++    BOOL encoderOpen = _activeEncoder != nil;
++    [_lock unlock];
++    if (!valid)
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer endCommandBuffer]", @"Command buffer is not encoding");
++    if (encoderOpen)
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer endCommandBuffer]",
++                                 @"End the command encoder before ending its command buffer");
++    [_lock lock];
++    _ended = YES;
++    [_lock unlock];
++    [_allocator rgfxReleaseFromCommandBuffer:self];
++}
++
++- (id<MTL4ComputeCommandEncoder>)computeCommandEncoder
++{
++    [_lock lock];
++    BOOL valid = _begun && !_ended && !_committed && _activeEncoder == nil;
++    [_lock unlock];
++    if (!valid)
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer computeCommandEncoder]",
++                                 @"Command buffer is not ready for a compute encoder");
++    RgfxMetal4ComputeEncoder *encoder = [[RgfxMetal4ComputeEncoder alloc] initWithOwner:self];
++    [_lock lock];
++    _activeEncoder = encoder;
++    [_lock unlock];
++    return encoder;
++}
++
++- (void)rgfxComputeEncoderDidEnd:(id)encoder
++{
++    [_lock lock];
++    if (_activeEncoder == encoder)
++        _activeEncoder = nil;
++    [_lock unlock];
++}
++
++- (BOOL)rgfxCanCommit
++{
++    [_lock lock];
++    BOOL result = _begun && _ended && !_committed && _legacyBuffer != nil;
++    [_lock unlock];
++    return result;
++}
++
++- (BOOL)rgfxCommit
++{
++    [_lock lock];
++    if (!_begun || !_ended || _committed || _legacyBuffer == nil) {
++        [_lock unlock];
++        return NO;
++    }
++    _committed = YES;
++    id<MTLCommandBuffer> legacy = _legacyBuffer;
++    RgfxMetal4CommandAllocator *allocator = _allocator;
++    [_lock unlock];
++
++    [allocator rgfxMarkSubmitted];
++    __weak RgfxMetal4CommandBuffer *weakSelf = self;
++    [legacy addCompletedHandler:^(id<MTLCommandBuffer> completed) {
++        (void)completed;
++        [allocator rgfxMarkCompleted];
++        RgfxMetal4CommandBuffer *strongSelf = weakSelf;
++        if (strongSelf != nil) {
++            [strongSelf->_lock lock];
++            strongSelf->_completed = YES;
++            [strongSelf->_lock unlock];
++        }
++    }];
++    [legacy commit];
++    return YES;
++}
++
++- (void)rgfxWaitUntilCompleted
++{
++    [_lock lock];
++    id<MTLCommandBuffer> legacy = _legacyBuffer;
++    BOOL committed = _committed;
++    [_lock unlock];
++    if (committed && legacy != nil)
++        [legacy waitUntilCompleted];
++}
++
++- (void)useResidencySet:(id<MTLResidencySet>)residencySet
++{
++    // Per Metal's contract, residency sets selected before beginCommandBufferWithAllocator:
++    // do not carry into this recording epoch. Drop those calls, and forward later ones.
++    if (!_begun)
++        return;
++    if ([_legacyBuffer respondsToSelector:@selector(useResidencySet:)])
++        [_legacyBuffer useResidencySet:residencySet];
++    else
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer useResidencySet:]",
++                                 @"Residency sets are unavailable on the backing Metal device");
++}
++
++- (void)useResidencySets:(const id<MTLResidencySet> _Nonnull[_Nonnull])residencySets
++                   count:(NSUInteger)count
++{
++    if (!_begun)
++        return;
++    if ([_legacyBuffer respondsToSelector:@selector(useResidencySets:count:)])
++        [_legacyBuffer useResidencySets:residencySets count:count];
++    else
++        RgfxMetalAssertionFailed("-[MTL4CommandBuffer useResidencySets:count:]",
++                                 @"Residency sets are unavailable on the backing Metal device");
++}
++
++- (void)pushDebugGroup:(NSString *)string { if (_legacyBuffer != nil) [_legacyBuffer pushDebugGroup:string]; }
++- (void)popDebugGroup { if (_legacyBuffer != nil) [_legacyBuffer popDebugGroup]; }
++
++@end
++
++@implementation RgfxMetal4CommandQueue {
++    __weak id<MTLDevice> _device;
++    NSString *_queueLabel;
++    NSLock *_commitLock;
++}
++
++- (instancetype)initWithDevice:(id<MTLDevice>)device
++                   commandQueue:(id<MTLCommandQueue>)queue
++                          label:(NSString *)label
++{
++    self = [super init];
++    if (self) {
++        _device = device;
++        (void)queue; // The command buffers hold the shared device-local bridge queue.
++        _queueLabel = [label copy];
++        _commitLock = [[NSLock alloc] init];
++    }
++    return self;
++}
++
++- (id<MTLDevice>)device { return _device; }
++- (NSString *)label { return _queueLabel; }
++
++- (void)commit:(const id<MTL4CommandBuffer> _Nonnull[_Nonnull])commandBuffers
++         count:(NSUInteger)count
++{
++    // Validate the whole batch before submitting any of it, so an invalid item cannot leave a
++    // partially committed array. The shared legacy ring serializes batches in call order.
++    for (NSUInteger i = 0; i < count; ++i) {
++        if (![commandBuffers[i] isKindOfClass:[RgfxMetal4CommandBuffer class]] ||
++            [(RgfxMetal4CommandBuffer *)commandBuffers[i] device] != _device ||
++            ![(RgfxMetal4CommandBuffer *)commandBuffers[i] rgfxCanCommit]) {
++            RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:]",
++                                     @"Commit requires ended, uncommitted command buffers from this device");
++        }
++    }
++    [_commitLock lock];
++    for (NSUInteger i = 0; i < count; ++i) {
++        if (![(RgfxMetal4CommandBuffer *)commandBuffers[i] rgfxCommit]) {
++            [_commitLock unlock];
++            RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:]",
++                                     @"A command buffer changed state during commit");
++        }
++    }
++    [_commitLock unlock];
++}
++
++- (void)commit:(const id<MTL4CommandBuffer> _Nonnull[_Nonnull])commandBuffers
++         count:(NSUInteger)count
++       options:(MTL4CommitOptions *)options
++{
++    // The first bridge slice has no feedback-notification transport. A nil options object is
++    // exactly the plain commit; feedback handlers are rejected rather than silently discarded.
++    if (options != nil)
++        RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:options:]",
++                                 @"Metal 4 commit feedback is not implemented by the Android host");
++    [self commit:commandBuffers count:count];
++}
++
++@end
+diff --git a/guest/bundle/src/RgfxMetalDevice+Metal4.mm b/guest/bundle/src/RgfxMetalDevice+Metal4.mm
+new file mode 100644
+index 0000000000000000000000000000000000000000..c218afb2766f604b8fc4d57f171d2a38789eb8d2
+--- /dev/null
++++ b/guest/bundle/src/RgfxMetalDevice+Metal4.mm
+@@ -0,0 +1,95 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later */
++
++#import "RgfxMetalDevice.h"
++#import "RgfxMetal4Objects.h"
++#import "RgfxMetalDevice+CommandBuffer.h"
++
++#include <objc/runtime.h>
++
++namespace {
++char kMetal4BridgeQueueKey;
++
++// The existing reims-vgpu transport owns queue rings and completion delivery. Until the
++// Metal 4 queue has its own versioned ring protocol, all Metal 4 objects of one device share
++// one bridge queue. This preserves command order, at the cost of parallel queue execution.
++id<MTLCommandQueue> metal4BridgeQueue(RgfxMetalDevice *device)
++{
++    @synchronized(device) {
++        id<MTLCommandQueue> queue = objc_getAssociatedObject(device, &kMetal4BridgeQueueKey);
++        if (queue == nil) {
++            queue = [device newCommandQueue];
++            if (queue != nil)
++                objc_setAssociatedObject(device, &kMetal4BridgeQueueKey, queue,
++                                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++        }
++        return queue;
++    }
++}
++
++NSError *metal4CreationError(NSString *description)
++{
++    return [NSError errorWithDomain:@"MTLDeviceErrorDomain"
++                               code:1
++                           userInfo:@{NSLocalizedDescriptionKey : description}];
++}
++} // namespace
++
++@implementation RgfxMetalDevice (Metal4)
++
++- (id<MTL4CommandQueue>)newMTL4CommandQueue
++{
++    id<MTLCommandQueue> bridge = metal4BridgeQueue(self);
++    if (bridge == nil)
++        return nil;
++    return [[RgfxMetal4CommandQueue alloc] initWithDevice:self commandQueue:bridge label:nil];
++}
++
++- (id<MTL4CommandQueue>)newMTL4CommandQueueWithDescriptor:(MTL4CommandQueueDescriptor *)descriptor
++                                                    error:(NSError **)error
++{
++    if (descriptor == nil || descriptor.feedbackQueue != nil) {
++        if (error != nullptr)
++            *error = metal4CreationError(@"Only the default Metal 4 feedback queue is supported by this bridge.");
++        return nil;
++    }
++    id<MTLCommandQueue> bridge = metal4BridgeQueue(self);
++    if (bridge == nil) {
++        if (error != nullptr)
++            *error = metal4CreationError(@"The Metal 4 bridge could not create a command queue.");
++        return nil;
++    }
++    if (error != nullptr)
++        *error = nil;
++    return [[RgfxMetal4CommandQueue alloc] initWithDevice:self
++                                             commandQueue:bridge
++                                                    label:descriptor.label];
++}
++
++- (id<MTL4CommandBuffer>)newCommandBuffer
++{
++    id<MTLCommandQueue> bridge = metal4BridgeQueue(self);
++    if (bridge == nil)
++        return nil;
++    return [[RgfxMetal4CommandBuffer alloc] initWithDevice:self commandQueue:bridge];
++}
++
++- (id<MTL4CommandAllocator>)newCommandAllocator
++{
++    return [[RgfxMetal4CommandAllocator alloc] initWithDevice:self label:nil];
++}
++
++- (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
++    (MTL4CommandAllocatorDescriptor *)descriptor
++                                                        error:(NSError **)error
++{
++    if (descriptor == nil) {
++        if (error != nullptr)
++            *error = metal4CreationError(@"A Metal 4 command allocator descriptor is required.");
++        return nil;
++    }
++    if (error != nullptr)
++        *error = nil;
++    return [[RgfxMetal4CommandAllocator alloc] initWithDevice:self label:descriptor.label];
++}
++
++@end
+diff --git a/guest/bundle/src/RgfxMetalDevice+Unsupported.mm b/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
+index 536562b1c491e79d29956dca8e3cd4cb364169cd..91efaa9046c97f6bea4ee7233b2275ec0b17bc56 100644
+--- a/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
++++ b/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
+@@ -126,39 +126,6 @@ NSError *metal4Refusal()
+ 
+ // --- the Metal 4 API ---------------------------------------------------------------------
+ 
+-- (id<MTL4CommandQueue>)newMTL4CommandQueue
+-{
+-	RGFX_UNSUPPORTED(kMetal4);
+-	return nil;
+-}
+-
+-- (id<MTL4CommandQueue>)newMTL4CommandQueueWithDescriptor:(MTL4CommandQueueDescriptor *)descriptor
+-                                                    error:(NSError **)error
+-{
+-	RGFX_UNSUPPORTED_ERROR(error, kMetal4);
+-	return nil;
+-}
+-
+-- (id<MTL4CommandBuffer>)newCommandBuffer
+-{
+-	RGFX_UNSUPPORTED(kMetal4);
+-	return nil;
+-}
+-
+-- (id<MTL4CommandAllocator>)newCommandAllocator
+-{
+-	RGFX_UNSUPPORTED(kMetal4);
+-	return nil;
+-}
+-
+-- (id<MTL4CommandAllocator>)newCommandAllocatorWithDescriptor:
+-                                (MTL4CommandAllocatorDescriptor *)descriptor
+-                                                        error:(NSError **)error
+-{
+-	RGFX_UNSUPPORTED_ERROR(error, kMetal4);
+-	return nil;
+-}
+-
+ - (id<MTL4Compiler>)newCompilerWithDescriptor:(MTL4CompilerDescriptor *)descriptor
+                                         error:(NSError **)error
+ {
+diff --git a/guest/bundle/tests/metal4_command_tests.mm b/guest/bundle/tests/metal4_command_tests.mm
+new file mode 100644
+index 0000000000000000000000000000000000000000..190c0f76352a8b3cd9b5bd63b969ba2f7466a242
+--- /dev/null
++++ b/guest/bundle/tests/metal4_command_tests.mm
+@@ -0,0 +1,91 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later */
++
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++
++#import "RgfxMetal4Objects.h"
++
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++
++namespace {
++
++bool checkBufferCopy(id<MTLDevice> device)
++{
++    id<MTLCommandQueue> legacyQueue = [device newCommandQueue];
++    if (legacyQueue == nil) {
++        std::fprintf(stderr, "Metal 4 bridge test: no backing command queue\n");
++        return false;
++    }
++
++    constexpr NSUInteger kLength = 256;
++    id<MTLBuffer> source = [device newBufferWithLength:kLength options:MTLResourceStorageModeShared];
++    id<MTLBuffer> destination = [device newBufferWithLength:kLength options:MTLResourceStorageModeShared];
++    if (source == nil || destination == nil || source.contents == nullptr || destination.contents == nullptr) {
++        std::fprintf(stderr, "Metal 4 bridge test: no shared test buffers\n");
++        return false;
++    }
++
++    uint8_t expected[kLength];
++    for (NSUInteger i = 0; i < kLength; ++i)
++        expected[i] = static_cast<uint8_t>((i * 37u + 11u) & 0xffu);
++    std::memcpy(source.contents, expected, sizeof(expected));
++    std::memset(destination.contents, 0, kLength);
++
++    RgfxMetal4CommandAllocator *allocator =
++        [[RgfxMetal4CommandAllocator alloc] initWithDevice:device label:@"metal4-copy-test"];
++    RgfxMetal4CommandBuffer *buffer =
++        [[RgfxMetal4CommandBuffer alloc] initWithDevice:device commandQueue:legacyQueue];
++    RgfxMetal4CommandQueue *queue =
++        [[RgfxMetal4CommandQueue alloc] initWithDevice:device commandQueue:legacyQueue label:@"metal4-test"];
++
++    [buffer beginCommandBufferWithAllocator:allocator];
++    id<MTL4ComputeCommandEncoder> encoder = [buffer computeCommandEncoder];
++    if (encoder == nil)
++        return false;
++    [encoder copyFromBuffer:source sourceOffset:0 toBuffer:destination destinationOffset:0 size:kLength];
++    [encoder endEncoding];
++    [buffer endCommandBuffer];
++
++    id<MTL4CommandBuffer> batch[] = {buffer};
++    [queue commit:batch count:1];
++    [buffer rgfxWaitUntilCompleted];
++
++    bool copied = std::memcmp(destination.contents, expected, sizeof(expected)) == 0;
++    if (!copied)
++        std::fprintf(stderr, "Metal 4 bridge test: copied bytes differ\n");
++
++    // MTL4 command-buffer instances are reusable after completion. Re-encode the same copy
++    // with the same allocator to verify that the adapter retires the previous backing buffer.
++    if (copied) {
++        std::memset(destination.contents, 0, kLength);
++        [buffer beginCommandBufferWithAllocator:allocator];
++        encoder = [buffer computeCommandEncoder];
++        [encoder copyFromBuffer:source sourceOffset:0 toBuffer:destination destinationOffset:0 size:kLength];
++        [encoder endEncoding];
++        [buffer endCommandBuffer];
++        [queue commit:batch count:1];
++        [buffer rgfxWaitUntilCompleted];
++        copied = std::memcmp(destination.contents, expected, sizeof(expected)) == 0;
++        if (!copied)
++            std::fprintf(stderr, "Metal 4 bridge test: reused command buffer copied bytes differ\n");
++    }
++
++    [allocator reset];
++    return copied && allocator.allocatedSize == 0;
++}
++
++} // namespace
++
++int main()
++{
++    @autoreleasepool {
++        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++        if (device == nil) {
++            std::fprintf(stderr, "Metal 4 bridge test: no Metal device\n");
++            return 77; // skipped on a host with no Metal device
++        }
++        return checkBufferCopy(device) ? 0 : 1;
++    }
++}
