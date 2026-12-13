@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: OpenAI <noreply@openai.com>
+Date: Sun, 13 Dec 2026 16:00:00 +0000
+Subject: [PATCH] Test detached command stream binding
+
+Add a serialiser test for Metal 4's queue-independent recording primitive:
+a detached stream cannot post before binding, binds only once, publishes the
+expected queue and command-buffer IDs, and refuses segment encoders.
+
+Upstream-Status: Pending
+---
+ guest/bundle/tests/serializer_tests.cpp | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/guest/bundle/tests/serializer_tests.cpp b/guest/bundle/tests/serializer_tests.cpp
+index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/tests/serializer_tests.cpp
++++ b/guest/bundle/tests/serializer_tests.cpp
+@@ -2015,0 +2016,33 @@
++// A Metal 4 command buffer records before its queue is selected. Binding supplies the queue
++// identity exactly once; the resulting wire message must be indistinguishable from a bound
++// command buffer, while a segment (which has no command-buffer header) must never be bindable.
++void test_detached_command_buffer_binds_once()
++{
++	TestRing ring(0x8000);
++	ring.setConsumerIdle(1);
++	RgfxRingWriter writer(ring.base(), ring.dataSize, RGFX_CONTROL_RING_ID, TestRing::doorbell,
++	                      nullptr);
++
++	RgfxEncoder detached(64);
++	CHECK(!detached.finish()); // a detached stream cannot publish before it has a queue
++	detached.beginBlitPass();
++	detached.blitFillBuffer(9, 0, 16, 0x5a);
++	detached.endEncoder();
++	CHECK(detached.bindToQueue(writer, /*queue*/ 7, /*cb*/ 8));
++	CHECK(!detached.bindToQueue(writer, /*queue*/ 7, /*different cb*/ 9));
++
++	uint64_t seqno = 0;
++	CHECK(detached.finish(&seqno));
++	RgfxMsgHeader header = {};
++	std::vector<uint8_t> bytes;
++	CHECK(ring.next(&header, &bytes));
++	CHECK(header.type == RGFX_CMD_COMMAND_BUFFER);
++	RgfxCommandBuffer message = {};
++	std::memcpy(&message, bytes.data(), sizeof(message));
++	CHECK(message.queue_obj_id == 7 && message.cb_obj_id == 8);
++	CHECK(message.op_bytes == bytes.size() - RGFX_COMMAND_BUFFER_OPS_OFFSET);
++
++	RgfxEncoder parent(writer, /*queue*/ 1, /*cb*/ 2);
++	RgfxEncoder segment(RgfxEncoder::SegmentOf{parent});
++	CHECK(!segment.bindToQueue(writer, /*queue*/ 3, /*cb*/ 4));
++}
+@@ -5957,0 +5991,1 @@
++	test_detached_command_buffer_binds_once();
+-- 
+2.39.5
