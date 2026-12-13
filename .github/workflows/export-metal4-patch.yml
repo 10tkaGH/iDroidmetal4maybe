@@ -1,0 +1,29 @@
+name: Export Metal 4 canonical patch
+on:
+  push:
+    branches: ['ci/**']
+    paths:
+      - '.github/workflows/export-metal4-patch.yml'
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Generate the canonical patch
+        shell: bash
+        run: |
+          set +e
+          scripts/gpu-sources.sh reims-vgpu
+          apply_status=$?
+          set -e
+          echo "gpu-sources status: $apply_status"
+          git -C build/gpu-patches/reims-vgpu format-patch -q --zero-commit --no-signature --full-index -N -o /tmp/metal4-canonical refs/idroid/base..HEAD
+          echo "=== GENERATED FILES ==="
+          ls -la /tmp/metal4-canonical
+          for f in /tmp/metal4-canonical/*.patch; do
+            echo "=== BEGIN $f ==="
+            cat "$f"
+            echo "=== END $f ==="
+          done
