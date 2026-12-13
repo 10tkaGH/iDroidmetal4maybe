@@ -15,7 +15,7 @@ Upstream-Status: Pending
  2 files changed, 34 insertions(+)
 
 diff --git a/guest/bundle/src/RgfxEncoder.hpp b/guest/bundle/src/RgfxEncoder.hpp
-index 0000000..0000000 100644
+index 89ebaebedd5442a993860bcb077fbf62712f0623..87aa0b01f6cd634e47f759b08d7ae78f56828c1c 100644
 --- a/guest/bundle/src/RgfxEncoder.hpp
 +++ b/guest/bundle/src/RgfxEncoder.hpp
 @@ -140,6 +140,14 @@
@@ -34,7 +34,7 @@ index 0000000..0000000 100644
  	struct SegmentOf {
  		const RgfxEncoder &parent;
 diff --git a/guest/bundle/src/RgfxEncoder.cpp b/guest/bundle/src/RgfxEncoder.cpp
-index 0000000..0000000 100644
+index 6fb63c1634d705fdd1ab849c178706fbf332efbd..481c4a5403caa1ddbb378f603463d138e4b0253c 100644
 --- a/guest/bundle/src/RgfxEncoder.cpp
 +++ b/guest/bundle/src/RgfxEncoder.cpp
 @@ -71,6 +71,32 @@
