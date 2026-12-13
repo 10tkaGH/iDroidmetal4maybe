@@ -16,7 +16,7 @@ jobs:
           set -e
           export IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches"
           scripts/gpu-sources.sh reims-vgpu || true
-          git -C "$IDROID_GPU_SRC/reims-vgpu" am --skip || true
+          GIT_COMMITTER_NAME=iDroid GIT_COMMITTER_EMAIL=idroid@localhost GIT_COMMITTER_DATE=2000-01-01T00:00:00Z git -C "$IDROID_GPU_SRC/reims-vgpu" am --skip || true
           DIR="$IDROID_GPU_SRC/reims-vgpu"
           python3 - <<'PY'
           from pathlib import Path
