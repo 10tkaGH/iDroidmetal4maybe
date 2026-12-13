@@ -15,7 +15,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          scripts/gpu-sources.sh reims-vgpu
+          IDROID_GPU_SRC="$GITHUB_WORKSPACE/build/gpu-patches" scripts/gpu-sources.sh reims-vgpu
           apply_status=$?
           set -e
           echo "gpu-sources status: $apply_status"
