@@ -31,8 +31,7 @@ index 4b6771a1986a42f51ed6f6ba8e3cd904bfa5da..4ed3080f2484aa6c9cf018629614c3d21f
      }
      return self;
  }
- 
-@@ -445,25 +443,27 @@ NSMethodSignature *rgfxSignatureForClass(Class cls, SEL selector)
+@@ -445,25 +443,27 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
  - (void)commit:(const id<MTL4CommandBuffer> _Nonnull[_Nonnull])commandBuffers
           count:(NSUInteger)count
  {
