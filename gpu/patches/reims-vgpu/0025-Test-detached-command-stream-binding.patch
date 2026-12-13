@@ -16,7 +16,10 @@ diff --git a/guest/bundle/tests/serializer_tests.cpp b/guest/bundle/tests/serial
 index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/tests/serializer_tests.cpp
 +++ b/guest/bundle/tests/serializer_tests.cpp
-@@ -2015,0 +2016,33 @@
+@@ -2011,4 +2011,37 @@
+ // `tag >> 12`, the op's group, as the host splits it.
+ uint16_t opGroup(uint16_t tag) { return static_cast<uint16_t>(tag >> 12); }
+
 +// A Metal 4 command buffer records before its queue is selected. Binding supplies the queue
 +// identity exactly once; the resulting wire message must be indistinguishable from a bound
 +// command buffer, while a segment (which has no command-buffer header) must never be bindable.
@@ -50,7 +53,14 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
 +	RgfxEncoder segment(RgfxEncoder::SegmentOf{parent});
 +	CHECK(!segment.bindToQueue(writer, /*queue*/ 3, /*cb*/ 4));
 +}
-@@ -5957,0 +5991,1 @@
++
+ // The object and mesh stages' ops and the mesh draws, each in its own body.
+ void test_mesh_ops()
+@@ -5955,4 +5988,5 @@
+ 	test_pipeline_messages();
+ 	test_mesh_pipeline_messages();
+ 	test_mesh_ops();
 +	test_detached_command_buffer_binds_once();
+ 	test_ring_wrap_and_no_room();
 -- 
 2.39.5
