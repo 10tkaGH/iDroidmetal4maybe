@@ -129,11 +129,8 @@ jobs:
 
           replace_once(
               "guest/bundle/src/RgfxMetalDevice+Unsupported.mm",
-              """#import "RgfxBlockCall.h"
-          #import "RgfxUnsupported.h"""",
-              """#import "RgfxBlockCall.h"
-          #import "RgfxCommandObjects.h"
-          #import "RgfxUnsupported.h""""
+              '#import "RgfxBlockCall.h"\\n#import "RgfxUnsupported.h"',
+              '#import "RgfxBlockCall.h"\\n#import "RgfxCommandObjects.h"\\n#import "RgfxUnsupported.h"'
           )
 
           old_methods = """- (id<MTL4CommandAllocator>)newCommandAllocator
