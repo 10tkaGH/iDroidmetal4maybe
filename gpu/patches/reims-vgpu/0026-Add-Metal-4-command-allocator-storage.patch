@@ -13,11 +13,11 @@ family or claim that Metal 4 command buffers and queues are implemented.
 
 Upstream-Status: Pending
 ---
- guest/bundle/src/RgfxCommandObjects.h              |  9 +++
- guest/bundle/src/RgfxCommandObjects.mm             | 54 ++++++++++++++++++++++
- guest/bundle/src/RgfxMetalDevice+Unsupported.mm    | 12 +++--
+ guest/bundle/src/RgfxCommandObjects.h              |  8 +++
+ guest/bundle/src/RgfxCommandObjects.mm             | 61 ++++++++++++++++++++++
+ guest/bundle/src/RgfxMetalDevice+Unsupported.mm    | 14 +++--
  guest/bundle/tests/queue_tests.mm                  | 23 +++++++++
- 4 files changed, 94 insertions(+), 4 deletions(-)
+ 4 files changed, 106 insertions(+), 13 deletions(-)
 
 diff --git a/guest/bundle/src/RgfxCommandObjects.h b/guest/bundle/src/RgfxCommandObjects.h
 index 4feef5e6014a3c8d877dfe904f867b640d2600e6..0000000000000000000000000000000000000000 100644
@@ -41,71 +41,71 @@ diff --git a/guest/bundle/src/RgfxCommandObjects.mm b/guest/bundle/src/RgfxComma
 index 8d27d877b61a70b4aad2a575c65702fc526dc4ef..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/src/RgfxCommandObjects.mm
 +++ b/guest/bundle/src/RgfxCommandObjects.mm
-@@ -747,5 +747,65 @@
- 		scratch removeObject:none];
+@@ -747,5 +747,66 @@
+ 		[scratch removeObject:none];
  	}
  #endif
  
 ++namespace {
-++struct Rgfx4CommandAllocatorState {
-++	std::mutex lock;
-++	std::vector<std::unique_ptr<RgfxEncoder>> streams;
-++};
-++} // namespace
-++
-++@implementation Rgfx4CommandAllocator {
-++	id<MTLDevice> _device;
-++	NSString *_label;
-++	Rgfx4CommandAllocatorState *_state;
-++}
-++
-++- (instancetype)initWithDevice:(id<MTLDevice>)device label:(NSString *)label
-++{
-++	self = [super init];
-++	if (self) {
-++		_device = device;
-++		_label = [label copy];
-++		_state = new Rgfx4CommandAllocatorState();
-++	}
-++	return self;
-++}
-++
-++- (void)dealloc
-++{
-++	delete _state;
-++}
-++
-++- (id<MTLDevice>)device { return _device; }
-++- (NSString *)label { return _label; }
-++
-++- (uint64_t)allocatedSize
-++{
-++	std::lock_guard<std::mutex> hold(_state->lock);
-++	uint64_t bytes = 0;
-++	for (const auto &stream : _state->streams)
-++		bytes += static_cast<uint64_t>(stream->capacity());
-++	return bytes;
-++}
-++
-++- (void)reset
-++{
-++	// Metal makes the caller responsible for ensuring all command buffers using this
-++	// allocator have completed before reset. Their detached streams are then safe to free.
-++	std::lock_guard<std::mutex> hold(_state->lock);
-++	_state->streams.clear();
-++}
-++
-++- (RgfxEncoder *)rgfxNewEncoderWithReserve:(NSUInteger)reserve
-++{
-++	std::unique_ptr<RgfxEncoder> stream(
-++	    new RgfxEncoder(static_cast<size_t>(reserve)));
-++	RgfxEncoder *result = stream.get();
-++	std::lock_guard<std::mutex> hold(_state->lock);
-++	_state->streams.push_back(std::move(stream));
-++	return result;
-++}
-++
-++@end
++struct Rgfx4CommandAllocatorState {
++	std::mutex lock;
++	std::vector<std::unique_ptr<RgfxEncoder>> streams;
++};
++} // namespace
++
++@implementation Rgfx4CommandAllocator {
++	id<MTLDevice> _device;
++	NSString *_label;
++	Rgfx4CommandAllocatorState *_state;
++}
++
++- (instancetype)initWithDevice:(id<MTLDevice>)device label:(NSString *)label
++{
++	self = [super init];
++	if (self) {
++		_device = device;
++		_label = [label copy];
++		_state = new Rgfx4CommandAllocatorState();
++	}
++	return self;
++}
++
++- (void)dealloc
++{
++	delete _state;
++}
++
++- (id<MTLDevice>)device { return _device; }
++- (NSString *)label { return _label; }
++
++- (uint64_t)allocatedSize
++{
++	std::lock_guard<std::mutex> hold(_state->lock);
++	uint64_t bytes = 0;
++	for (const auto &stream : _state->streams)
++		bytes += static_cast<uint64_t>(stream->capacity());
++	return bytes;
++}
++
++- (void)reset
++{
++	// Metal makes the caller responsible for ensuring all command buffers using this
++	// allocator have completed before reset. Their detached streams are then safe to free.
++	std::lock_guard<std::mutex> hold(_state->lock);
++	_state->streams.clear();
++}
++
++- (RgfxEncoder *)rgfxNewEncoderWithReserve:(NSUInteger)reserve
++{
++	std::unique_ptr<RgfxEncoder> stream(
++	    new RgfxEncoder(static_cast<size_t>(reserve)));
++	RgfxEncoder *result = stream.get();
++	std::lock_guard<std::mutex> hold(_state->lock);
++	_state->streams.push_back(std::move(stream));
++	return result;
++}
++
++@end
 +
  @implementation RgfxCommandQueue {
 diff --git a/guest/bundle/src/RgfxMetalDevice+Unsupported.mm b/guest/bundle/src/RgfxMetalDevice+Unsupported.mm
@@ -132,7 +132,7 @@ index 536562b1c491e79d29956dca8e3cd4cb364169cd..00000000000000000000000000000000
 -	RGFX_UNSUPPORTED_ERROR(error, kMetal4);
 -	return nil;
 -}
-+- (id<MTL4CommandAllocator>)newCommandAllocator
+++- (id<MTL4CommandAllocator>)newCommandAllocator
 +{
 +	return [[Rgfx4CommandAllocator alloc] initWithDevice:self label:nil];
 +}
@@ -149,7 +149,7 @@ diff --git a/guest/bundle/tests/queue_tests.mm b/guest/bundle/tests/queue_tests.
 index bac3a3d808972761fb613e445eaba924729736e2..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/tests/queue_tests.mm
 +++ b/guest/bundle/tests/queue_tests.mm
-@@ -3282,5 +3282,26 @@
+@@ -3282,5 +3282,27 @@
  	std::fprintf(stderr, "queue-lock: no case %s\\n", name);
  	return 1;
  }
