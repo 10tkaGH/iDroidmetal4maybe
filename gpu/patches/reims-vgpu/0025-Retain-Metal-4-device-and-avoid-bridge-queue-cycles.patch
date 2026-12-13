@@ -1,4 +1,4 @@
-From 200ae88765b0f437c919697e78d968c0b2db5a78 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 00:27:06 +0000
 Subject: [PATCH] Retain Metal 4 device and avoid bridge queue cycles
@@ -10,7 +10,7 @@ Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
  2 files changed, 25 insertions(+), 10 deletions(-)
 
 diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
-index 4ed3080..488f080 100644
+index 4ed3080f2484aa6c9cf018629614c3d21fa5c53a..488f0809ccaba68257e96f39588b2666348955ed 100644
 --- a/guest/bundle/src/RgfxMetal4Objects.mm
 +++ b/guest/bundle/src/RgfxMetal4Objects.mm
 @@ -23,7 +23,7 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
@@ -51,7 +51,7 @@ index 4ed3080..488f080 100644
      }
      return self;
 diff --git a/guest/bundle/src/RgfxMetalDevice+Metal4.mm b/guest/bundle/src/RgfxMetalDevice+Metal4.mm
-index c218afb..06a38f6 100644
+index c218afb2766f604b8fc4d57f171d2a38789eb8d2..06a38f6dcab1d727dbd56ab7e83cc8ba70b667a7 100644
 --- a/guest/bundle/src/RgfxMetalDevice+Metal4.mm
 +++ b/guest/bundle/src/RgfxMetalDevice+Metal4.mm
 @@ -6,21 +6,35 @@
@@ -96,5 +96,3 @@ index c218afb..06a38f6 100644
          }
          return queue;
      }
---
-2.47.3
