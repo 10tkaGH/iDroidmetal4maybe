@@ -16,7 +16,7 @@ diff --git a/guest/bundle/tests/serializer_tests.cpp b/guest/bundle/tests/serial
 index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..0000000000000000000000000000000000000000 100644
 --- a/guest/bundle/tests/serializer_tests.cpp
 +++ b/guest/bundle/tests/serializer_tests.cpp
-@@ -2011,5 +2011,39 @@
+@@ -2011,6 +2011,40 @@
  // `tag >> 12`, the op's group, as the host splits it.
  uint16_t opGroup(uint16_t tag) { return static_cast<uint16_t>(tag >> 12); }
  
@@ -56,11 +56,13 @@ index 3aa9116b2df56bb49f846f3ee2d27987fe54d4b8..00000000000000000000000000000000
 +
  // The object and mesh stages' ops and the mesh draws, each in its own body.
  void test_mesh_ops()
-@@ -5955,4 +5989,5 @@
+ {@@ -5955,6 +5989,7 @@
  	test_pipeline_messages();
  	test_mesh_pipeline_messages();
  	test_mesh_ops();
 +	test_detached_command_buffer_binds_once();
  	test_ring_wrap_and_no_room();
+ 	test_ring_doorbell_follows_the_mark();
+ 	test_ring_doorbell_asks_where_the_device_takes_them();
 -- 
 2.39.5
