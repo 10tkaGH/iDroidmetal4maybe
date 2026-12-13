@@ -177,9 +177,6 @@ index bac3a3d808972761fb613e445eaba924729736e2..00000000000000000000000000000000
 +}
 +
  void rgfxQueueTests(const char *self)
- {
- 	g_self = self;
-+	test_metal4_allocator_owns_detached_streams();
 @@ -3287,3 +3309,4 @@
  {
  	g_self = self;
