@@ -29,7 +29,7 @@ index 4feef5e6014a3c8d877dfe904f867b640d2600e6..00000000000000000000000000000000
  @class RgfxCmdBuffer;
 +
 +@interface Rgfx4CommandAllocator : NSObject <MTL4CommandAllocator>
-+- (instancetype)initWithDevice:(nullable id<MTLDevice>)device
++- (instancetype)initWithDevice:(id<MTLDevice>)device
 +                          label:(nullable NSString *)label;
 +#ifdef __cplusplus
 +- (RgfxEncoder *)rgfxNewEncoderWithReserve:(NSUInteger)reserve;
@@ -159,8 +159,8 @@ index bac3a3d808972761fb613e445eaba924729736e2..00000000000000000000000000000000
 +void test_metal4_allocator_owns_detached_streams()
 +{
 +	Rgfx4CommandAllocator *allocator =
-+	    [[Rgfx4CommandAllocator alloc] initWithDevice:nil label:@"Metal 4 test"];
-+	CHECK(allocator != nil);
++	    [[Rgfx4CommandAllocator alloc] initWithDevice:(id<MTLDevice>)[NSObject new] label:@"Metal 4 test"];
++	CHECK(allocator != nil && allocator.device != nil);
 +	CHECK([allocator.label isEqualToString:@"Metal 4 test"]);
 +	CHECK([allocator allocatedSize] == 0);
 +
