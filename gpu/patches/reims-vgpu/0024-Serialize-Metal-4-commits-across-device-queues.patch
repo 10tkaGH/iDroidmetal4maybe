@@ -12,7 +12,7 @@ Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
  1 file changed, 18 insertions(+), 18 deletions(-)
 
 diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
-index 4b6771a1986a42f51ed6f6ba8e3cd904bfa5da..4ed3080f2484aa6c9cf018629614c3d21fa5c53a 100644
+index 4b6771a1986a42f51ed6f6ba72322b8742dee2c5..4ed3080f2484aa6c9cf018629614c3d21fa5c53a 100644
 --- a/guest/bundle/src/RgfxMetal4Objects.mm
 +++ b/guest/bundle/src/RgfxMetal4Objects.mm
 @@ -422,7 +422,6 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
@@ -75,5 +75,3 @@ index 4b6771a1986a42f51ed6f6ba8e3cd904bfa5da..4ed3080f2484aa6c9cf018629614c3d21f
  }
  
  - (void)commit:(const id<MTL4CommandBuffer> _Nonnull[_Nonnull])commandBuffers
---
-2.47.3
