@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:27:06 +0000
+Subject: [PATCH] Retain Metal 4 device and avoid bridge queue cycles
+
+Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+---
+ guest/bundle/src/RgfxMetal4Objects.mm      |  9 ++++----
+ guest/bundle/src/RgfxMetalDevice+Metal4.mm | 26 +++++++++++++++++-----
+ 2 files changed, 25 insertions(+), 10 deletions(-)
+
+diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
+index 4ed3080f2484aa6c9cf018629614c3d21fa5c53a..488f0809ccaba68257e96f39588b2666348955ed 100644
+--- a/guest/bundle/src/RgfxMetal4Objects.mm
++++ b/guest/bundle/src/RgfxMetal4Objects.mm
+@@ -23,7 +23,7 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ } // namespace
+ 
+ @implementation RgfxMetal4CommandAllocator {
+-    __weak id<MTLDevice> _device;
++    __strong id<MTLDevice> _device;
+     NSString *_allocatorLabel;
+     NSLock *_lock;
+     __weak id _activeCommandBuffer;
+@@ -219,7 +219,7 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ @end
+ 
+ @implementation RgfxMetal4CommandBuffer {
+-    __weak id<MTLDevice> _device;
++    __strong id<MTLDevice> _device;
+     id<MTLCommandQueue> _legacyQueue;
+     id<MTLCommandBuffer> _legacyBuffer;
+     RgfxMetal4CommandAllocator *_allocator;
+@@ -420,7 +420,8 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ @end
+ 
+ @implementation RgfxMetal4CommandQueue {
+-    __weak id<MTLDevice> _device;
++    __strong id<MTLDevice> _device;
++    id<MTLCommandQueue> _legacyQueue;
+     NSString *_queueLabel;
+ }
+ 
+@@ -431,7 +432,7 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+     self = [super init];
+     if (self) {
+         _device = device;
+-        (void)queue; // The command buffers hold the shared device-local bridge queue.
++        _legacyQueue = queue;
+         _queueLabel = [label copy];
+     }
+     return self;
+diff --git a/guest/bundle/src/RgfxMetalDevice+Metal4.mm b/guest/bundle/src/RgfxMetalDevice+Metal4.mm
+index c218afb2766f604b8fc4d57f171d2a38789eb8d2..06a38f6dcab1d727dbd56ab7e83cc8ba70b667a7 100644
+--- a/guest/bundle/src/RgfxMetalDevice+Metal4.mm
++++ b/guest/bundle/src/RgfxMetalDevice+Metal4.mm
+@@ -6,21 +6,35 @@
+ 
+ #include <objc/runtime.h>
+ 
++// The device caches only a weak reference to the bridge queue. Every live MTL4 queue or
++// command buffer retains the bridge queue it uses, so simultaneous objects of one device
++// still share one submission ring without a device -> associated queue -> device retain cycle.
++@interface RgfxMetal4WeakQueueBox : NSObject
++@property(nonatomic, weak) id<MTLCommandQueue> queue;
++@end
++
++@implementation RgfxMetal4WeakQueueBox
++@end
++
+ namespace {
+ char kMetal4BridgeQueueKey;
+ 
+ // The existing reims-vgpu transport owns queue rings and completion delivery. Until the
+-// Metal 4 queue has its own versioned ring protocol, all Metal 4 objects of one device share
+-// one bridge queue. This preserves command order, at the cost of parallel queue execution.
++// Metal 4 queue has its own versioned ring protocol, all live Metal 4 objects of one device
++// share one bridge queue. This preserves command order, at the cost of parallel queue execution.
+ id<MTLCommandQueue> metal4BridgeQueue(RgfxMetalDevice *device)
+ {
+     @synchronized(device) {
+-        id<MTLCommandQueue> queue = objc_getAssociatedObject(device, &kMetal4BridgeQueueKey);
++        RgfxMetal4WeakQueueBox *box = objc_getAssociatedObject(device, &kMetal4BridgeQueueKey);
++        if (box == nil) {
++            box = [[RgfxMetal4WeakQueueBox alloc] init];
++            objc_setAssociatedObject(device, &kMetal4BridgeQueueKey, box,
++                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++        }
++        id<MTLCommandQueue> queue = box.queue;
+         if (queue == nil) {
+             queue = [device newCommandQueue];
+-            if (queue != nil)
+-                objc_setAssociatedObject(device, &kMetal4BridgeQueueKey, queue,
+-                                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++            box.queue = queue;
+         }
+         return queue;
+     }

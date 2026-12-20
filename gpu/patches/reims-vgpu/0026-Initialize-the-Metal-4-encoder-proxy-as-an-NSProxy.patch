@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:13:40 +0000
+Subject: [PATCH] Initialize the Metal 4 encoder proxy as an NSProxy
+
+NSProxy is a root class and has neither NSObject init nor doesNotRecognizeSelector:. Initialize its ivars directly after allocation and raise an explicit invalid-selector exception for unsupported forwarded calls.
+
+Upstream-Status: Pending
+Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+---
+ guest/bundle/src/RgfxMetal4Objects.mm | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
+index a9609e4846249a834f98ab8a92b8f84a2f208967..4b6771a1986a42f51ed6f6ba72322b8742dee2c5 100644
+--- a/guest/bundle/src/RgfxMetal4Objects.mm
++++ b/guest/bundle/src/RgfxMetal4Objects.mm
+@@ -99,7 +99,6 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ 
+ @interface RgfxMetal4ComputeEncoder : NSProxy <MTL4ComputeCommandEncoder>
+ - (instancetype)initWithOwner:(RgfxMetal4CommandBuffer *)owner;
+-- (void)rgfxFinish;
+ @end
+ 
+ @implementation RgfxMetal4ComputeEncoder {
+@@ -113,9 +112,9 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ 
+ - (instancetype)initWithOwner:(RgfxMetal4CommandBuffer *)owner
+ {
+-    self = [super init];
+-    if (self)
+-        _owner = owner;
++    // NSProxy is a root class, not an NSObject subclass: +alloc has already created the
++    // zero-initialized proxy and there is no -init implementation to call.
++    _owner = owner;
+     return self;
+ }
+ 
+@@ -194,7 +193,9 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+     BOOL blit = NO;
+     Class targetClass = [self rgfxTargetClassForSelector:invocation.selector preferBlit:&blit];
+     if (targetClass == Nil)
+-        [self doesNotRecognizeSelector:invocation.selector];
++        [NSException raise:NSInvalidArgumentException
++                    format:@"MTL4 compute encoder does not support selector %@",
++                           NSStringFromSelector(invocation.selector)];
+     id target = [self rgfxLegacyEncoderForClass:targetClass blit:blit];
+     [invocation invokeWithTarget:target];
+     if (blit)
