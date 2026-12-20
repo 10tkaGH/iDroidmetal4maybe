@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:20:33 +0000
+Subject: [PATCH] Serialize Metal 4 commits across device queues
+
+The current bridge maps every Metal 4 queue onto one legacy reims-vgpu queue. A lock per MTL4CommandQueue wrapper does not protect command buffers shared by distinct queue wrappers. Serialize whole-batch validation and submission on the owning device so batches cannot interleave and one buffer cannot win a race from a second queue.
+
+Upstream-Status: Pending
+Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+---
+ guest/bundle/src/RgfxMetal4Objects.mm | 36 +++++++++++++--------------
+ 1 file changed, 18 insertions(+), 18 deletions(-)
+
+diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
+index 4b6771a1986a42f51ed6f6ba72322b8742dee2c5..4ed3080f2484aa6c9cf018629614c3d21fa5c53a 100644
+--- a/guest/bundle/src/RgfxMetal4Objects.mm
++++ b/guest/bundle/src/RgfxMetal4Objects.mm
+@@ -422,7 +422,6 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ @implementation RgfxMetal4CommandQueue {
+     __weak id<MTLDevice> _device;
+     NSString *_queueLabel;
+-    NSLock *_commitLock;
+ }
+ 
+ - (instancetype)initWithDevice:(id<MTLDevice>)device
+@@ -434,7 +433,6 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+         _device = device;
+         (void)queue; // The command buffers hold the shared device-local bridge queue.
+         _queueLabel = [label copy];
+-        _commitLock = [[NSLock alloc] init];
+     }
+     return self;
+ }
+@@ -445,25 +443,27 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ - (void)commit:(const id<MTL4CommandBuffer> _Nonnull[_Nonnull])commandBuffers
+          count:(NSUInteger)count
+ {
+-    // Validate the whole batch before submitting any of it, so an invalid item cannot leave a
+-    // partially committed array. The shared legacy ring serializes batches in call order.
+-    for (NSUInteger i = 0; i < count; ++i) {
+-        if (![commandBuffers[i] isKindOfClass:[RgfxMetal4CommandBuffer class]] ||
+-            [(RgfxMetal4CommandBuffer *)commandBuffers[i] device] != _device ||
+-            ![(RgfxMetal4CommandBuffer *)commandBuffers[i] rgfxCanCommit]) {
+-            RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:]",
+-                                     @"Commit requires ended, uncommitted command buffers from this device");
++    // Every MTL4 queue of one device shares the same legacy bridge queue. Serialize the
++    // validation-and-submit transaction on the device, not on this wrapper instance: two
++    // different MTL4CommandQueue objects must not race to commit the same command buffer or
++    // interleave the elements of their commit batches. Validate the whole batch before
++    // submitting any of it, so an invalid item cannot leave a partially committed array.
++    @synchronized (_device) {
++        for (NSUInteger i = 0; i < count; ++i) {
++            if (![commandBuffers[i] isKindOfClass:[RgfxMetal4CommandBuffer class]] ||
++                [(RgfxMetal4CommandBuffer *)commandBuffers[i] device] != _device ||
++                ![(RgfxMetal4CommandBuffer *)commandBuffers[i] rgfxCanCommit]) {
++                RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:]",
++                                         @"Commit requires ended, uncommitted command buffers from this device");
++            }
+         }
+-    }
+-    [_commitLock lock];
+-    for (NSUInteger i = 0; i < count; ++i) {
+-        if (![(RgfxMetal4CommandBuffer *)commandBuffers[i] rgfxCommit]) {
+-            [_commitLock unlock];
+-            RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:]",
+-                                     @"A command buffer changed state during commit");
++        for (NSUInteger i = 0; i < count; ++i) {
++            if (![(RgfxMetal4CommandBuffer *)commandBuffers[i] rgfxCommit]) {
++                RgfxMetalAssertionFailed("-[MTL4CommandQueue commit:count:]",
++                                         @"A command buffer changed state during commit");
++            }
+         }
+     }
+-    [_commitLock unlock];
+ }
+ 
+ - (void)commit:(const id<MTL4CommandBuffer> _Nonnull[_Nonnull])commandBuffers
