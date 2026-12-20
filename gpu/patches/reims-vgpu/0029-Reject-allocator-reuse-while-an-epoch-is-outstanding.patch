@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 17:25:00 +0000
+Subject: [PATCH] Reject allocator reuse while an epoch is outstanding
+
+An allocator cannot be attached to a second command buffer while an ended command
+buffer still owns its recording epoch. The in-flight count already protects reset;
+include it in acquisition too, and exercise the end-before-submit interval.
+
+Upstream-Status: Pending
+Signed-off-by: 10tkaGH <284274750+10tkaGH@users.noreply.github.com>
+---
+ guest/bundle/src/RgfxMetal4Objects.mm      |  2 +-
+ guest/bundle/tests/metal4_command_tests.mm | 10 ++++++++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/guest/bundle/src/RgfxMetal4Objects.mm b/guest/bundle/src/RgfxMetal4Objects.mm
+index 488f0809ccaba68257e96f39588b2666348955ed..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/src/RgfxMetal4Objects.mm
++++ b/guest/bundle/src/RgfxMetal4Objects.mm
+@@ -39,7 +39,7 @@ NSMethodSignature *rgfxSignatureFor(Class cls, SEL selector)
+ - (BOOL)rgfxAcquireForCommandBuffer:(id)commandBuffer
+ {
+     [_lock lock];
+-    BOOL acquired = _activeCommandBuffer == nil;
++    BOOL acquired = _activeCommandBuffer == nil && _inFlight == 0;
+     if (acquired)
+         _activeCommandBuffer = commandBuffer;
+     [_lock unlock];
+diff --git a/guest/bundle/tests/metal4_command_tests.mm b/guest/bundle/tests/metal4_command_tests.mm
+index 190c0f76352a8b3cd9b5bd63b969ba2f7466a242..0000000000000000000000000000000000000000 100644
+--- a/guest/bundle/tests/metal4_command_tests.mm
++++ b/guest/bundle/tests/metal4_command_tests.mm
+@@ -49,6 +49,16 @@ bool checkBufferCopy(id<MTLDevice> device)
+     [encoder endEncoding];
+     [buffer endCommandBuffer];
+ 
++    // The allocator epoch remains outstanding between endCommandBuffer and queue commit.
++    // A second command buffer must not acquire the same allocator during this interval.
++    RgfxMetal4CommandBuffer *overlapping =
++        [[RgfxMetal4CommandBuffer alloc] initWithDevice:device commandQueue:legacyQueue];
++    if ([allocator rgfxAcquireForCommandBuffer:overlapping]) {
++        [allocator rgfxReleaseFromCommandBuffer:overlapping];
++        std::fprintf(stderr, "Metal 4 bridge test: allocator was reused before completion\n");
++        return false;
++    }
++
+     id<MTL4CommandBuffer> batch[] = {buffer};
+     [queue commit:batch count:1];
+     [buffer rgfxWaitUntilCompleted];
